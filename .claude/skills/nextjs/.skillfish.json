@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "name": "nextjs",
+  "owner": "pixelcrafts-app",
+  "repo": "claude-craft",
+  "path": "plugins/web-standards/skills/nextjs",
+  "branch": "main",
+  "sha": "f5b731c96d9fdfe3c0bc352f7b271504e8d005ce",
+  "source": "manual"
+}
