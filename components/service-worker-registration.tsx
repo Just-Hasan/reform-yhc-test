@@ -10,9 +10,11 @@ import { useEffect } from "react";
 export function ServiceWorkerRegistration() {
   useEffect(() => {
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-      // Register service worker
+      // Register service worker with explicit scope
+      const scope = typeof window !== "undefined" ? window.location.origin : "/";
+
       navigator.serviceWorker
-        .register("/sw.js")
+        .register(`${scope}/sw.js`, { scope })
         .then((registration) => {
           console.log("Service Worker registered:", registration.scope);
         })
