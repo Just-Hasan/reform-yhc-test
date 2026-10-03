@@ -6,22 +6,25 @@ import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import { LoadingPekerjaan } from "@/components/loading";
 import { DaftarPekerjaan } from "@/components/daftar-pekerjaan";
 import AuthenticatedLayout from "@/components/templates/authenticated-layout";
-import type { FilterPekerjaan, UrutPekerjaan } from "@/lib/schemas/pekerjaan";
+import type { FilterPekerjaan, UrutPekerjaan, JenisPekerjaan } from "@/lib/schemas/pekerjaan";
 
 interface HalamanPekerjaanProps {
   searchParams: Promise<{
     q?: string;
     sort?: string;
     page?: string;
+    jenis?: string;
   }>;
 }
 
 async function getFilters(searchParams: HalamanPekerjaanProps["searchParams"]) {
   const params = await searchParams;
+  const jenis = params.jenis as JenisPekerjaan | undefined;
   return {
     pencarian: params.q,
     urut: (params.sort as UrutPekerjaan) ?? "terbaru",
     halaman: params.page ? parseInt(params.page, 10) : 1,
+    jenis: jenis && ["harian", "proyek", "kolaborasi"].includes(jenis) ? jenis : undefined,
   };
 }
 
@@ -34,6 +37,7 @@ export default async function HalamanPekerjaan({ searchParams }: HalamanPekerjaa
     urut: filters.urut,
     halaman: filters.halaman,
     ukuranHalaman: 10,
+    jenis: filters.jenis,
   };
 
   const { pekerjaan, total, halaman, ukuranHalaman, totalHalaman } = await ambilDaftarPekerjaan(filterPekerjaan);
@@ -70,6 +74,7 @@ export default async function HalamanPekerjaan({ searchParams }: HalamanPekerjaa
               pencarian: filters.pencarian,
               urut: filters.urut,
               halaman: filters.halaman,
+              jenis: filters.jenis,
             }}
           />
         </Suspense>

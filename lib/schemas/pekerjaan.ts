@@ -26,6 +26,7 @@ export const enumStatusTahap = z.enum([
 export type StatusTahap = z.infer<typeof enumStatusTahap>;
 
 export const enumHasilPekerjaan = z.enum([
+  "belum_mulai",
   "selesai",
   "tertunda",
   "dibatalkan",

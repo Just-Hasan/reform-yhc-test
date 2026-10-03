@@ -14,7 +14,7 @@ import {
   skemaUpdateTahap,
   skemaTahap,
 } from "@/lib/schemas/pekerjaan";
-import { kirimNotifikasiPekerjaanBaru, jadwalkanDeadlineReminder } from "./push-notification";
+import {  jadwalkanDeadlineReminder } from "./push-notification";
 
 /**
  * Tipe hasil operasi
@@ -96,7 +96,7 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
   if (data.jenis === "harian") {
     pekerjaanData.hasil = data.hasil;
     if (data.alasan) pekerjaanData.alasan = data.alasan;
-    if (data.tanggalHarapan) pekerjaanData.tanggalHarapan = data.tanggalHarapan;
+    if (data.tanggalHarapan) pekerjaanData.tanggal_harapan = data.tanggalHarapan;
   }
 
   // Field khusus kolaborasi
@@ -165,17 +165,9 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
   // Revalidate halaman daftar pekerjaan
   revalidatePath("/pekerjaan");
 
-  // Kirim push notification jika pekerjaan NON-PRIVAT
-  if (!data.privat) {
-    // Kirim notifikasi ke semua HC tentang pekerjaan baru
-    await kirimNotifikasiPekerjaanBaru({
-      id: pekerjaan.id,
-      nama: data.nama,
-      jenis: data.jenis,
-      pembuat_id: user.id,
-      penanggung_jawab_id: user.id,
-    });
-  }
+  // NOTE: Push notification job sudah dihandle oleh database trigger
+  // (trigger_push_notification_pekerjaan_baru) yang auto-insert ke push_notification_jobs
+  // saat pekerjaan proyek/kolaborasi dibuat
 
   // Jadwalkan deadline reminder untuk proyek/kolaborasi dengan tanggal selesai
   if ((data.jenis === "proyek" || data.jenis === "kolaborasi") && data.tanggalSelesai) {

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Halaman Daftar Pekerjaan dengan Search, Sort, dan Pagination
+ * Halaman Daftar Pekerjaan dengan Search, Sort, Pagination, dan Tabs Filter
  */
 
 import { useState, useCallback, useTransition } from "react";
@@ -9,10 +9,11 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Pagination } from "@/components/ui/pagination";
 import {
   ClipboardList,
   Lock,
-  AlertCircle,
   CircleDot,
   Plus,
   Eye,
@@ -25,6 +26,9 @@ import {
   XCircle,
   Circle,
   RotateCcw,
+  Briefcase,
+  CalendarDays,
+  Users,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -84,6 +88,7 @@ interface DaftarPekerjaanProps {
     pencarian?: string;
     urut?: string;
     halaman?: number;
+    jenis?: string;
   };
 }
 
@@ -94,6 +99,16 @@ const STATUS_TAHAP_CONFIG: Record<string, { icon: React.ComponentType<{ classNam
   selesai: { icon: CheckCircle2, color: "text-green-500", label: "Selesai" },
   dibatalkan: { icon: XCircle, color: "text-red-500", label: "Dibatalkan" },
 };
+
+// Konfigurasi jenis pekerjaan untuk tabs
+const JENIS_PEKERJAAN_CONFIG = {
+  semua: { icon: ClipboardList, label: "Semua" },
+  harian: { icon: CalendarDays, label: "Harian" },
+  proyek: { icon: Briefcase, label: "Proyek" },
+  kolaborasi: { icon: Users, label: "Kolaborasi" },
+} as const;
+
+type JenisFilter = keyof typeof JENIS_PEKERJAAN_CONFIG;
 
 export function DaftarPekerjaan({
   pekerjaanAwal,
@@ -108,6 +123,9 @@ export function DaftarPekerjaan({
     totalHalaman: pekerjaanAwal.totalHalaman,
   });
   const [filters, setFilters] = useState(filterAwal);
+  const [jenisAktif, setJenisAktif] = useState<JenisFilter>(
+    (filterAwal.jenis as JenisFilter) ?? "semua"
+  );
 
   const [searchQuery, setSearchQuery] = useState(filterAwal.pencarian ?? "");
   const [sortOrder, setSortOrder] = useState(filterAwal.urut ?? "terbaru");
@@ -119,20 +137,23 @@ export function DaftarPekerjaan({
 
   // Filter change handler
   const handleFilterChange = useCallback(
-    (newFilters: typeof filters) => {
+    (newFilters: typeof filters, newJenis?: JenisFilter) => {
       setFilters(newFilters);
+      if (newJenis) setJenisAktif(newJenis);
       startTransition(async () => {
         const params = new URLSearchParams();
         if (newFilters.pencarian) params.set("q", newFilters.pencarian);
         if (newFilters.urut && newFilters.urut !== "terbaru") params.set("sort", newFilters.urut);
         if (newFilters.halaman && newFilters.halaman > 1) params.set("page", String(newFilters.halaman));
+        const activeJenis = newJenis ?? jenisAktif;
+        if (activeJenis && activeJenis !== "semua") params.set("jenis", activeJenis);
 
         // Refresh the page with new filters
         const url = `/pekerjaan${params.toString() ? `?${params.toString()}` : ""}`;
         window.location.href = url;
       });
     },
-    []
+    [jenisAktif]
   );
 
   // Search handler with debounce
@@ -140,26 +161,47 @@ export function DaftarPekerjaan({
     (query: string) => {
       setSearchQuery(query);
       const timeoutId = setTimeout(() => {
-        handleFilterChange({
-          ...filters,
-          pencarian: query || undefined,
-          halaman: 1, // Reset to first page on search
-        });
+        handleFilterChange(
+          {
+            ...filters,
+            pencarian: query || undefined,
+            halaman: 1, // Reset to first page on search
+          },
+          jenisAktif
+        );
       }, 300);
       return () => clearTimeout(timeoutId);
     },
-    [filters, handleFilterChange]
+    [filters, handleFilterChange, jenisAktif]
   );
 
   // Sort handler
   const handleSort = useCallback(
     (sort: string) => {
       setSortOrder(sort);
-      handleFilterChange({
-        ...filters,
-        urut: sort,
-        halaman: 1,
-      });
+      handleFilterChange(
+        {
+          ...filters,
+          urut: sort,
+          halaman: 1,
+        },
+        jenisAktif
+      );
+    },
+    [filters, handleFilterChange, jenisAktif]
+  );
+
+  // Jenis filter handler (tabs)
+  const handleJenisChange = useCallback(
+    (jenis: JenisFilter) => {
+      setJenisAktif(jenis);
+      handleFilterChange(
+        {
+          ...filters,
+          halaman: 1,
+        },
+        jenis
+      );
     },
     [filters, handleFilterChange]
   );
@@ -167,12 +209,15 @@ export function DaftarPekerjaan({
   // Pagination handler
   const handlePageChange = useCallback(
     (page: number) => {
-      handleFilterChange({
-        ...filters,
-        halaman: page,
-      });
+      handleFilterChange(
+        {
+          ...filters,
+          halaman: page,
+        },
+        jenisAktif
+      );
     },
-    [filters, handleFilterChange]
+    [filters, handleFilterChange, jenisAktif]
   );
 
   // Delete handler
@@ -213,12 +258,12 @@ export function DaftarPekerjaan({
             <div>
               <p className="font-medium">Belum ada pekerjaan</p>
               <CardDescription>
-                {searchQuery
+                {searchQuery || jenisAktif !== "semua"
                   ? "Tidak ada pekerjaan yang cocok dengan pencarian Anda"
                   : "Klik \"Pekerjaan Baru\" untuk menambahkan pekerjaan pertama Anda"}
               </CardDescription>
             </div>
-            {!searchQuery && (
+            {!searchQuery && jenisAktif === "semua" && (
               <Link href="/pekerjaan/baru">
                 <Button>
                   <Plus className="size-4 mr-1" />
@@ -232,11 +277,24 @@ export function DaftarPekerjaan({
     );
   }
 
-  const dari = (pagination.halaman - 1) * pagination.ukuranHalaman + 1;
-  const hingga = Math.min(pagination.halaman * pagination.ukuranHalaman, pagination.total);
-
   return (
     <div className="space-y-4">
+      {/* Tabs Filter by Jenis */}
+      <Tabs value={jenisAktif} onValueChange={(v) => handleJenisChange(v as JenisFilter)}>
+        <TabsList variant="line" className="w-fit">
+          {(Object.keys(JENIS_PEKERJAAN_CONFIG) as JenisFilter[]).map((jenis) => {
+            const config = JENIS_PEKERJAAN_CONFIG[jenis];
+            const Icon = config.icon;
+            return (
+              <TabsTrigger key={jenis} value={jenis} className="gap-2">
+                <Icon className="size-4" />
+                {config.label}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
+      </Tabs>
+
       {/* Search and Sort Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {/* Search */}
@@ -272,11 +330,6 @@ export function DaftarPekerjaan({
             <option value="nama_desc">Nama Z-A</option>
           </select>
         </div>
-      </div>
-
-      {/* Info Pagination */}
-      <div className="text-sm text-muted-foreground">
-        Menampilkan {dari}-{hingga} dari {pagination.total} pekerjaan
       </div>
 
       {/* List */}
@@ -469,54 +522,22 @@ export function DaftarPekerjaan({
       </div>
 
       {/* Pagination */}
-      {pagination.totalHalaman > 1 && (
-        <div className="flex items-center justify-center gap-2 pt-4">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handlePageChange(pagination.halaman - 1)}
-            disabled={pagination.halaman <= 1}
-          >
-            Previous
-          </Button>
-
-          <div className="flex items-center gap-1">
-            {Array.from({ length: Math.min(5, pagination.totalHalaman) }, (_, i) => {
-              let pageNum: number;
-              if (pagination.totalHalaman <= 5) {
-                pageNum = i + 1;
-              } else if (pagination.halaman <= 3) {
-                pageNum = i + 1;
-              } else if (pagination.halaman >= pagination.totalHalaman - 2) {
-                pageNum = pagination.totalHalaman - 4 + i;
-              } else {
-                pageNum = pagination.halaman - 2 + i;
-              }
-
-              return (
-                <Button
-                  key={pageNum}
-                  variant={pagination.halaman === pageNum ? "default" : "outline"}
-                  size="sm"
-                  className="h-8 w-8 min-w-8"
-                  onClick={() => handlePageChange(pageNum)}
-                >
-                  {pageNum}
-                </Button>
-              );
-            })}
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handlePageChange(pagination.halaman + 1)}
-            disabled={pagination.halaman >= pagination.totalHalaman}
-          >
-            Next
-          </Button>
-        </div>
-      )}
+      <Pagination
+        halaman={pagination.halaman}
+        totalHalaman={pagination.totalHalaman}
+        total={pagination.total}
+        ukuranHalaman={pagination.ukuranHalaman}
+        onHalamanChange={handlePageChange}
+        onUkuranHalamanChange={(ukuran) => {
+          handleFilterChange(
+            {
+              ...filters,
+              halaman: 1,
+            },
+            jenisAktif
+          );
+        }}
+      />
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

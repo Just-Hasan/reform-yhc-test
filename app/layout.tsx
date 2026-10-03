@@ -14,7 +14,6 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "Re:Form - Re:Track",
   description: "Sistem pelacakan pekerjaan Human Capital",
-  manifest: "/manifest.ts",
   icons: {
     icon: "/icon.svg",
   },

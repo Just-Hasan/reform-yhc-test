@@ -95,7 +95,7 @@ export function PushNotificationSettings() {
       const hasil = await simpanPushSubscription(sub);
 
       if (hasil.berhasil) {
-        toast.success("🔔 Notifikasi push berhasil diaktifkan!");
+        toast.success("Notifikasi push berhasil diaktifkan!");
       } else {
         toast.error(hasil.galat);
       }

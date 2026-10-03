@@ -12,9 +12,22 @@ export {
 export {
   simpanPushSubscription,
   hapusPushSubscription,
-  kirimNotifikasiPekerjaanBaru,
   jadwalkanDeadlineReminder,
   getDeadlineRemindersToSend,
   tandaiNotifikasiTerkitim,
   getVapidPublicKey,
 } from "./push-notification";
+export {
+  tambahUlangTahun,
+  updateUlangTahun,
+  hapusUlangTahun,
+} from "./ulang-tahun";
+export {
+  tambahKegiatan,
+  updateKegiatan,
+  hapusKegiatan,
+} from "./kegiatan";
+export {
+  ambilPengaturan,
+  updatePengaturan,
+} from "./pengingat";

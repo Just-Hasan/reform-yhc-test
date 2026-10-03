@@ -10,10 +10,11 @@ self.addEventListener("push", function (event) {
       badge: "/icon.svg",
       vibrate: [100, 50, 100],
       data: {
-        url: data.url || "/",
+        url: data.url || null,
         dateOfArrival: Date.now()
       },
-      requireInteraction: data.requireInteraction || false
+      requireInteraction: data.requireInteraction || false,
+      tag: data.tag
     };
 
     event.waitUntil(
@@ -26,7 +27,14 @@ self.addEventListener("push", function (event) {
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
 
-  var url = event.notification.data && event.notification.data.url ? event.notification.data.url : "/";
+  // Jika payload tidak punya url, cukup tutup notifikasi
+  // Jangan paksa pindah halaman
+  var url = event.notification.data && event.notification.data.url;
+
+  if (!url) {
+    // Tidak ada URL, selesai saja
+    return;
+  }
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (clientList) {

@@ -1,20 +1,9 @@
 import { Suspense } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
 import { ambilDaftarKategori } from "@/lib/supabase/queries/kategori";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import {
-  DialogKategoriTambah,
-  DialogKategoriEdit,
-  DialogKategoriHapus,
-  KategoriIcon,
-} from "@/components/dialog-kategori";
+import { DialogKategoriTambah, KategoriIcon } from "@/components/dialog-kategori";
+import { KategoriActions } from "@/components/kategori-actions";
 import AuthenticatedLayout from "@/components/templates/authenticated-layout";
 import type { Kategori } from "@/lib/schemas/kategori";
 
@@ -40,7 +29,7 @@ async function HalamanKategoriContent() {
     return (
       <Card>
         <CardContent className="py-12">
-          <div className="flex flex-col items-center gap-3 text-center">
+          <div className="flex flex-col items-center gap-4 text-center">
             <div className="size-10 rounded-lg bg-muted flex items-center justify-center">
               <KategoriIcon className="size-5 text-muted-foreground" />
             </div>
@@ -50,6 +39,7 @@ async function HalamanKategoriContent() {
                 Tambahkan kategori untuk mengelompokkan pekerjaan Anda
               </CardDescription>
             </div>
+            <DialogKategoriTambah />
           </div>
         </CardContent>
       </Card>
@@ -69,27 +59,12 @@ async function HalamanKategoriContent() {
                 />
                 <CardTitle className="text-base">{kat.nama}</CardTitle>
               </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="ghost" size="icon" className="h-8 w-8">
-                      <MoreIcon />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end">
-                  <DialogKategoriEdit kategori={kat} />
-                  <DropdownMenuSeparator />
-                  <DialogKategoriHapus kategori={kat} />
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <KategoriActions kategori={kat} />
             </div>
           </CardHeader>
           <CardContent>
             {kat.deskripsi ? (
-              <p className="text-sm text-muted-foreground">
-                {kat.deskripsi}
-              </p>
+              <p className="text-sm text-muted-foreground">{kat.deskripsi}</p>
             ) : (
               <p className="text-sm text-muted-foreground italic">
                 Tidak ada deskripsi
@@ -99,16 +74,6 @@ async function HalamanKategoriContent() {
         </Card>
       ))}
     </div>
-  );
-}
-
-function MoreIcon() {
-  return (
-    <svg className="size-4" fill="currentColor" viewBox="0 0 24 24">
-      <circle cx="12" cy="6" r="2" />
-      <circle cx="12" cy="12" r="2" />
-      <circle cx="12" cy="18" r="2" />
-    </svg>
   );
 }
 
