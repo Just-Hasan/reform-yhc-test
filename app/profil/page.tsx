@@ -47,19 +47,14 @@ export default async function HalamanProfil() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">ID</p>
-              <p className="text-sm font-mono">{profil.id}</p>
-            </div>
-          </CardContent>
+         
         </Card>
 
         <Separator />
 
         <Card>
           <CardHeader>
-            <CardTitle>🔔 Pengaturan Notifikasi</CardTitle>
+            <CardTitle>Pengaturan Notifikasi</CardTitle>
             <CardDescription>
               Aktifkan notifikasi push untuk menerima informasi penting di HP Anda
             </CardDescription>

@@ -16,6 +16,9 @@ import {
   LogOut,
   Settings,
   Users,
+  Cake,
+  Calendar,
+  Bell,
 } from "lucide-react";
 
 import {
@@ -77,6 +80,21 @@ const adminItems: NavItem[] = [
     title: "Kategori",
     href: "/kategori",
     icon: Settings,
+  },
+  {
+    title: "Ulang Tahun",
+    href: "/ulang-tahun",
+    icon: Cake,
+  },
+  {
+    title: "Kegiatan",
+    href: "/kegiatan",
+    icon: Calendar,
+  },
+  {
+    title: "Pengingat",
+    href: "/pengingat",
+    icon: Bell,
   },
 ];
 

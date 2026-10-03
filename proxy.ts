@@ -1,6 +1,22 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Konstanta untuk durasi session (24 jam dalam detik)
+const SESSION_MAX_AGE = 86400; // 24 jam
+
+/**
+ * Konfigurasi cookie dengan expiry tetap 24 jam.
+ */
+function getCookieOptions() {
+  return {
+    maxAge: SESSION_MAX_AGE,
+    sameSite: "lax" as const,
+    path: "/",
+    secure: process.env.NODE_ENV === "production",
+    httpOnly: true,
+  };
+}
+
 /**
  * Middleware untuk menangani autentikasi dan refresh sesi.
  *
@@ -9,13 +25,15 @@ import { NextResponse, type NextRequest } from "next/server";
  * 2. Menyegarkan cookie jika token di-refresh
  * 3. Melanjutkan request atau redirect ke login
  *
- * Rute yang dilindungi didefinisikan di dalam switch.
+ * Session expiry: 24 jam (dari login terakhir, bukan refresh)
  */
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
     request,
   });
+
+  const cookieOptions = getCookieOptions();
 
   // Buat klien Supabase dengan akses ke cookie
   const supabase = createServerClient(
@@ -33,8 +51,12 @@ export async function proxy(request: NextRequest) {
           supabaseResponse = NextResponse.next({
             request,
           });
+          // Set cookie dengan expiry 24 jam
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            supabaseResponse.cookies.set(name, value, {
+              ...options,
+              ...cookieOptions,
+            })
           );
         },
       },
@@ -78,7 +100,7 @@ export async function proxy(request: NextRequest) {
   return supabaseResponse;
 }
 
-// Konfigurasi matcher middleware
+// Konfigurasi matcher - exclude static files dan API routes
 export const config = {
   matcher: [
     /*

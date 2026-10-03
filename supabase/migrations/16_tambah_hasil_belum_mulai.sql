@@ -1,0 +1,1 @@
+ALTER TYPE hasil_pekerjaan ADD VALUE IF NOT EXISTS 'belum_mulai' BEFORE 'selesai';

@@ -3,13 +3,20 @@
 /**
  * Formulir untuk membuat pekerjaan baru
  * Menggunakan React Hook Form + Zod
+ *
+ * Prinsip:
+ * - Payload dibangun dari jenis AKHIR (bangunPayload), bukan `...data`,
+ *   sehingga nilai sisa dari bagian form yang sudah disembunyikan tidak terkirim.
+ * - String kosong tidak pernah dikirim: diubah menjadi undefined.
+ * - Aturan lintas-field ada di satu tempat (superRefine) dan error menempel di field-nya.
  */
 
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -41,7 +48,21 @@ import { buatPekerjaan } from "@/lib/actions/pekerjaan";
 import { FormTahap } from "../action/form-tahap";
 import { MultiSelectKategori } from "../selection/multi-select-kategori";
 import { MultiSelectKolaborator } from "../selection/multi-select-kolaborator";
-import { z } from "zod";
+
+// ============================================
+// Tipe & schema
+// ============================================
+
+type Jenis = "harian" | "proyek" | "kolaborasi";
+type StatusTahap = "belum_mulai" | "sedang_jalan" | "tertunda" | "selesai";
+
+interface TahapForm {
+  id: string;
+  nama: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  status: StatusTahap;
+}
 
 interface FormulirPekerjaanProps {
   kategori: Array<{ id: number; nama: string }>;
@@ -49,151 +70,298 @@ interface FormulirPekerjaanProps {
   currentUserId?: string;
 }
 
-// Schema untuk form
-const skemaFormPekerjaan = z.object({
-  jenis: z.enum(["harian", "proyek", "kolaborasi"]),
-  nama: z.string().min(1, "Nama pekerjaan tidak boleh kosong"),
-  keterangan: z.string().optional(),
-  tanggal: z.string().min(1, "Tanggal wajib diisi"),
-  tanggalSelesai: z.string().optional(),
-  privat: z.boolean(),
-  // Kategori
-  kategoriIds: z.array(z.number()).optional(),
-  kolaboratorIds: z.array(z.string()).optional(),
-  // Harian
-  hasil: z.enum(["selesai", "tertunda", "dibatalkan"]).optional(),
-  alasan: z.string().optional(),
-  tanggalHarapan: z.string().optional(),
-  // Kolaborasi
-  pihakKolaborator: z.string().optional(),
-  lingkup: z.enum(["internal", "eksternal"]).optional(),
-  // Tahap (untuk proyek/kolaborasi)
-  tahap: z.array(z.object({
-    nama: z.string().min(1, "Nama tahap tidak boleh kosong"),
-    tanggalMulai: z.string().optional(),
+const skemaFormPekerjaan = z
+  .object({
+    jenis: z.enum(["harian", "proyek", "kolaborasi"]),
+    nama: z.string().trim().min(1, "Nama pekerjaan tidak boleh kosong"),
+    keterangan: z.string().optional(),
+    tanggal: z.string().min(1, "Tanggal wajib diisi"),
     tanggalSelesai: z.string().optional(),
-    status: z.enum(["belum_mulai", "sedang_jalan", "tertunda", "selesai"]),
-  })).optional(),
-});
+    privat: z.boolean(),
+    // Harian
+    hasil: z.enum(["belum_mulai", "selesai", "tertunda", "dibatalkan"]).optional(),
+    alasan: z.string().optional(),
+    tanggalHarapan: z.string().optional(),
+    // Kolaborasi
+    pihakKolaborator: z.string().optional(),
+    lingkup: z.enum(["internal", "eksternal"]).optional(),
+  })
+  .superRefine((d, ctx) => {
+    const galat = (path: string, message: string) =>
+      ctx.addIssue({ code: "custom", path: [path], message });
 
-type FormData = z.infer<typeof skemaFormPekerjaan>;
+    if (d.jenis === "harian") {
+      if (!d.hasil) galat("hasil", "Hasil wajib dipilih");
 
-export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: FormulirPekerjaanProps) {
+      if (d.hasil === "tertunda") {
+        if (!d.alasan?.trim()) galat("alasan", "Alasan tertunda wajib diisi");
+        if (!d.tanggalHarapan) {
+          galat("tanggalHarapan", "Tanggal penyelesaian diharapkan wajib diisi");
+        } else if (d.tanggal && d.tanggalHarapan < d.tanggal) {
+          galat("tanggalHarapan", "Tanggal harapan tidak boleh sebelum tanggal mulai");
+        }
+      }
+
+      if (d.hasil === "dibatalkan" && !d.alasan?.trim()) {
+        galat("alasan", "Alasan dibatalkan wajib diisi");
+      }
+    }
+
+    if (d.jenis === "kolaborasi") {
+      if (!d.pihakKolaborator?.trim()) {
+        galat("pihakKolaborator", "Pihak kolaborator wajib diisi");
+      }
+      if (!d.lingkup) galat("lingkup", "Lingkup wajib dipilih");
+    }
+
+    if (d.jenis !== "harian" && d.tanggalSelesai && d.tanggal && d.tanggalSelesai < d.tanggal) {
+      galat("tanggalSelesai", "Tanggal selesai tidak boleh sebelum tanggal mulai");
+    }
+  });
+
+type FormPekerjaanValues = z.infer<typeof skemaFormPekerjaan>;
+
+// ============================================
+// Helper (murni, di luar komponen)
+// ============================================
+
+/** Teks kosong/spasi saja menjadi undefined, agar tidak terkirim sebagai "". */
+const teks = (v?: string) => v?.trim() || undefined;
+
+/** Tanggal lokal YYYY-MM-DD (toISOString() bisa mundur sehari di zona WITA). */
+function hariIni(): string {
+  const d = new Date();
+  const bulan = String(d.getMonth() + 1).padStart(2, "0");
+  const hari = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${bulan}-${hari}`;
+}
+
+/** Validasi tahap. Mengembalikan pesan error, atau null bila valid. */
+function validasiTahap(tahap: TahapForm[]): string | null {
+  if (tahap.length === 0) {
+    return "Pekerjaan proyek/kolaborasi wajib memiliki minimal 1 tahap";
+  }
+  if (tahap.some((t) => !t.nama.trim())) {
+    return "Nama setiap tahap tidak boleh kosong";
+  }
+  if (
+    tahap.some(
+      (t) => t.tanggalMulai && t.tanggalSelesai && t.tanggalSelesai < t.tanggalMulai
+    )
+  ) {
+    return "Tanggal selesai tahap tidak boleh sebelum tanggal mulainya";
+  }
+  return null;
+}
+
+interface BangunPayloadArgs {
+  data: FormPekerjaanValues;
+  jenis: Jenis; // jenis akhir (sudah termasuk auto-konversi)
+  tahap: TahapForm[];
+  kategoriIds: number[];
+  kolaboratorIds: string[];
+}
+
+/** Hanya field yang relevan dengan jenis akhir yang dikirim. */
+function bangunPayload({ data, jenis, tahap, kategoriIds, kolaboratorIds }: BangunPayloadArgs) {
+  const harian = jenis === "harian";
+  const kolaborasi = jenis === "kolaborasi";
+
+  return {
+    jenis,
+    nama: data.nama.trim(),
+    keterangan: teks(data.keterangan),
+    tanggal: data.tanggal,
+    tanggalSelesai: harian ? undefined : teks(data.tanggalSelesai),
+    privat: data.privat,
+    kategoriIds: kategoriIds.length > 0 ? kategoriIds : undefined,
+    kolaboratorIds: kolaboratorIds.length > 0 ? kolaboratorIds : undefined,
+
+    // Khusus harian
+    hasil: harian ? data.hasil : undefined,
+    alasan:
+      harian && (data.hasil === "tertunda" || data.hasil === "dibatalkan")
+        ? teks(data.alasan)
+        : undefined,
+    tanggalHarapan:
+      harian && data.hasil === "tertunda" ? teks(data.tanggalHarapan) : undefined,
+
+    // Khusus kolaborasi
+    pihakKolaborator: kolaborasi ? teks(data.pihakKolaborator) : undefined,
+    lingkup: kolaborasi ? data.lingkup : undefined,
+
+    // Khusus proyek/kolaborasi
+    tahap:
+      harian || tahap.length === 0
+        ? undefined
+        : tahap.map((t, index) => ({
+            nama: t.nama.trim(),
+            tanggal_mulai: t.tanggalMulai || null,
+            tanggal: t.tanggalSelesai || null,
+            status: t.status,
+            urutan: index,
+          })),
+  };
+}
+
+// ============================================
+// Komponen
+// ============================================
+
+export function FormulirPekerjaan({
+  kategori,
+  pengguna,
+  currentUserId,
+}: FormulirPekerjaanProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tahap, setTahap] = useState<Array<{
-    id: string;
-    nama: string;
-    tanggalMulai: string;
-    tanggalSelesai: string;
-    status: "belum_mulai" | "sedang_jalan" | "tertunda" | "selesai";
-  }>>([]);
+  const [tahapError, setTahapError] = useState<string | null>(null);
+  const [tahap, setTahap] = useState<TahapForm[]>([]);
   const [selectedKategori, setSelectedKategori] = useState<number[]>([]);
   const [selectedKolaborator, setSelectedKolaborator] = useState<string[]>([]);
 
+  const errorRef = useRef<HTMLDivElement>(null);
+
   const {
     register,
+    control,
     handleSubmit,
     watch,
     setValue,
+    clearErrors,
+    setError: setFieldError,
     formState: { errors },
-  } = useForm<FormData>({
+  } = useForm<FormPekerjaanValues>({
     resolver: zodResolver(skemaFormPekerjaan),
     defaultValues: {
-      jenis: "harian" as const,
+      jenis: "harian",
       nama: "",
       keterangan: "",
-      tanggal: "",
+      tanggal: hariIni(),
       tanggalSelesai: "",
-      privat: false as boolean,
+      privat: false,
     },
   });
 
   const jenis = watch("jenis");
   const hasil = watch("hasil");
 
-  // Exclude current user from kolaborator list
-  const excludeIds = currentUserId ? [currentUserId] : [];
+  // Satu sumber kebenaran untuk jenis akhir (dipakai di UI dan payload)
+  const jenisEfektif: Jenis =
+    jenis === "proyek" && selectedKolaborator.length > 0 ? "kolaborasi" : jenis;
 
-  async function onSubmit(data: FormData) {
-    setIsLoading(true);
+  // Stabil supaya tidak memicu render ulang di MultiSelectKolaborator
+  const excludeIds = useMemo(
+    () => (currentUserId ? [currentUserId] : []),
+    [currentUserId]
+  );
+
+  // Gulir ke banner error agar terlihat di form yang panjang
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [error]);
+
+  /** Ganti jenis sambil membersihkan nilai milik jenis lain. */
+  function gantiJenis(baru: Jenis) {
+    setValue("jenis", baru, { shouldDirty: true });
+
+    if (baru !== "harian") {
+      setValue("hasil", undefined);
+      setValue("alasan", "");
+      setValue("tanggalHarapan", "");
+    }
+    if (baru === "harian") {
+      setValue("tanggalSelesai", "");
+    }
+    if (baru !== "kolaborasi") {
+      setValue("pihakKolaborator", "");
+      setValue("lingkup", undefined);
+    }
+
+    clearErrors();
     setError(null);
+    setTahapError(null);
+  }
 
-    // Validasi tambahan untuk harian
-    if (data.jenis === "harian" && data.hasil === "tertunda") {
-      if (!data.alasan || !data.tanggalHarapan) {
-        setError("Pekerjaan tertunda wajib disertai alasan dan tanggal harapan");
-        setIsLoading(false);
+  /** Ganti hasil harian sambil membersihkan field yang tidak relevan lagi. */
+  function gantiHasil(baru: FormPekerjaanValues["hasil"]) {
+    setValue("hasil", baru, { shouldDirty: true, shouldValidate: true });
+
+    if (baru !== "tertunda") setValue("tanggalHarapan", "");
+    if (baru !== "tertunda" && baru !== "dibatalkan") setValue("alasan", "");
+    clearErrors(["alasan", "tanggalHarapan"]);
+  }
+
+  async function onSubmit(data: FormPekerjaanValues) {
+    setError(null);
+    setTahapError(null);
+
+    // Validasi yang tidak masuk schema (tahap disimpan di state terpisah)
+    if (jenisEfektif !== "harian") {
+      const pesan = validasiTahap(tahap);
+      if (pesan) {
+        setTahapError(pesan);
         return;
       }
     }
 
-    if (data.jenis === "harian" && data.hasil === "dibatalkan") {
-      if (!data.alasan) {
-        setError("Pekerjaan dibatalkan wajib disertai alasan");
-        setIsLoading(false);
-        return;
+    // DB mewajibkan pihak_kolaborator & lingkup untuk jenis kolaborasi.
+    // Dicek pada jenis AKHIR, karena proyek + kolaborator internal dikonversi otomatis.
+    if (jenisEfektif === "kolaborasi") {
+      let lengkap = true;
+      if (!data.pihakKolaborator?.trim()) {
+        setFieldError("pihakKolaborator", { message: "Pihak kolaborator wajib diisi" });
+        lengkap = false;
       }
+      if (!data.lingkup) {
+        setFieldError("lingkup", { message: "Lingkup wajib dipilih" });
+        lengkap = false;
+      }
+      if (!lengkap) return;
     }
 
-    // Validasi tahap untuk proyek/kolaborasi
-    if ((data.jenis === "proyek" || data.jenis === "kolaborasi") && tahap.length === 0) {
-      setError("Pekerjaan proyek/kolaborasi wajib memiliki minimal 1 tahap");
+    setIsLoading(true);
+    try {
+      const respons = await buatPekerjaan(
+        bangunPayload({
+          data,
+          jenis: jenisEfektif,
+          tahap,
+          kategoriIds: selectedKategori,
+          kolaboratorIds: selectedKolaborator,
+        })
+      );
+
+      if (!respons.berhasil) {
+        setError(respons.galat);
+        return;
+      }
+
+      router.push("/pekerjaan");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan");
+    } finally {
       setIsLoading(false);
-      return;
     }
-
-    if (data.jenis === "kolaborasi") {
-      if (!data.pihakKolaborator || !data.lingkup) {
-        setError("Kolaborasi wajib disertai pihak dan lingkup");
-        setIsLoading(false);
-        return;
-      }
-    }
-
-    // Auto-konversi ke kolaborasi jika ada kolaborator
-    let finalJenis = data.jenis;
-    if ((data.jenis === "proyek") && selectedKolaborator.length > 0) {
-      finalJenis = "kolaborasi";
-    }
-
-    // Siapkan data submit
-    const submitData = {
-      ...data,
-      jenis: finalJenis,
-      kategoriIds: selectedKategori.length > 0 ? selectedKategori : undefined,
-      kolaboratorIds: selectedKolaborator.length > 0 ? selectedKolaborator : undefined,
-      tahap: tahap.length > 0 ? tahap.map((t, index) => ({
-        nama: t.nama,
-        tanggal_mulai: t.tanggalMulai || null,
-        tanggal: t.tanggalSelesai || null,
-        status: t.status,
-        urutan: index,
-      })) : undefined,
-    };
-
-    const hasil = await buatPekerjaan(submitData);
-
-    if (!hasil.berhasil) {
-      setError(hasil.galat);
-      setIsLoading(false);
-      return;
-    }
-
-    router.push("/pekerjaan");
-    router.refresh();
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
       {error && (
-        <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-4 text-sm text-destructive">
+        <div
+          ref={errorRef}
+          role="alert"
+          className="rounded-lg bg-destructive/10 border border-destructive/20 p-4 text-sm text-destructive"
+        >
           {error}
         </div>
       )}
 
-      {/* Header Section */}
+      {/* Jenis */}
       <Card>
         <CardHeader>
           <CardTitle>Jenis Pekerjaan</CardTitle>
@@ -203,57 +371,58 @@ export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: Formuli
         </CardHeader>
         <CardContent>
           <Select
-            defaultValue={jenis}
-            onValueChange={(value) =>
-              setValue("jenis", value as "harian" | "proyek" | "kolaborasi")
-            }
+            value={jenis}
+            onValueChange={(value) => {
+              if (value) gantiJenis(value as Jenis);
+            }}
           >
-            <SelectTrigger className="w-full md:w-[400px]">
+            <SelectTrigger
+              className="w-full md:w-[400px]"
+              aria-label="Jenis pekerjaan"
+            >
               <SelectValue placeholder="Pilih jenis pekerjaan" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="harian">📅 Harian — Selesai dalam satu hari</SelectItem>
-              <SelectItem value="proyek">📋 Proyek/Program — Bertahap</SelectItem>
-              <SelectItem value="kolaborasi">🤝 Kolaborasi — Melibatkan pihak lain</SelectItem>
+              <SelectItem value="harian">Harian — Selesai dalam satu hari</SelectItem>
+              <SelectItem value="proyek">Proyek/Program — Bertahap</SelectItem>
+              <SelectItem value="kolaborasi">Kolaborasi — Melibatkan pihak lain</SelectItem>
             </SelectContent>
           </Select>
         </CardContent>
       </Card>
 
-      {/* Informasi Dasar */}
+      {/* Informasi dasar */}
       <Card>
         <CardHeader>
           <CardTitle>Informasi Pekerjaan</CardTitle>
-          <CardDescription>
-            Lengkapi detail pekerjaan Anda
-          </CardDescription>
+          <CardDescription>Lengkapi detail pekerjaan Anda</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Nama & Tanggal dalam grid */}
           <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field>
               <FieldLabel htmlFor="nama">Nama Pekerjaan *</FieldLabel>
               <Input
                 id="nama"
                 {...register("nama")}
+                aria-invalid={!!errors.nama}
                 placeholder="Contoh: Rekrutmen Staff Administrasi"
               />
-              {errors.nama && (
-                <FieldError>{errors.nama.message}</FieldError>
-              )}
+              {errors.nama && <FieldError>{errors.nama.message}</FieldError>}
             </Field>
 
             <Field>
               <FieldLabel htmlFor="tanggal">Tanggal Mulai *</FieldLabel>
-              <Input id="tanggal" type="date" {...register("tanggal")} />
-              {errors.tanggal && (
-                <FieldError>{errors.tanggal.message}</FieldError>
-              )}
+              <Input
+                id="tanggal"
+                type="date"
+                {...register("tanggal")}
+                aria-invalid={!!errors.tanggal}
+              />
+              {errors.tanggal && <FieldError>{errors.tanggal.message}</FieldError>}
             </Field>
           </FieldGroup>
 
-          {/* Tanggal Selesai untuk proyek/kolaborasi */}
-          {(jenis === "proyek" || jenis === "kolaborasi") && (
+          {jenis !== "harian" && (
             <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field>
                 <FieldLabel htmlFor="tanggalSelesai">Tanggal Selesai</FieldLabel>
@@ -261,17 +430,18 @@ export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: Formuli
                   id="tanggalSelesai"
                   type="date"
                   {...register("tanggalSelesai")}
+                  aria-invalid={!!errors.tanggalSelesai}
                 />
-                <FieldDescription>
-                  Tanggal target penyelesaian proyek
-                </FieldDescription>
+                <FieldDescription>Tanggal target penyelesaian proyek</FieldDescription>
+                {errors.tanggalSelesai && (
+                  <FieldError>{errors.tanggalSelesai.message}</FieldError>
+                )}
               </Field>
             </FieldGroup>
           )}
 
           <Separator />
 
-          {/* Keterangan */}
           <Field>
             <FieldLabel htmlFor="keterangan">Keterangan</FieldLabel>
             <Textarea
@@ -284,7 +454,6 @@ export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: Formuli
 
           <Separator />
 
-          {/* Kategori & Kolaborator */}
           <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <MultiSelectKategori
               kategori={kategori}
@@ -302,116 +471,119 @@ export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: Formuli
             />
           </FieldGroup>
 
-          {/* Info auto-konversi */}
           {jenis === "proyek" && selectedKolaborator.length > 0 && (
             <div className="rounded-lg bg-muted p-3 text-sm">
               <p className="text-muted-foreground">
-                💡 Pekerjaan akan otomatis dikonversi menjadi <strong>Kolaborasi</strong> karena ada kolaborator internal yang ditambahkan.
+                Pekerjaan akan otomatis dikonversi menjadi <strong>Kolaborasi</strong>{" "}
+                karena ada kolaborator internal yang ditambahkan. Lengkapi pihak
+                kolaborator dan lingkup di bagian Informasi Kolaborasi.
               </p>
             </div>
           )}
 
           <Separator />
 
-          {/* Privasi */}
           <Field>
             <div className="flex items-center justify-between rounded-lg border p-4">
               <div className="space-y-0.5">
-                <FieldLabel htmlFor="privat" className="text-base">Tandai Privat</FieldLabel>
+                <FieldLabel htmlFor="privat" className="text-base">
+                  Tandai Privat
+                </FieldLabel>
                 <FieldDescription>
                   Pekerjaan privat hanya visible oleh pembuat, kolaborator, dan HCM
                 </FieldDescription>
               </div>
-              <Switch
-                id="privat"
-                checked={watch("privat")}
-                onCheckedChange={(checked) => setValue("privat", checked)}
+              <Controller
+                name="privat"
+                control={control}
+                render={({ field }) => (
+                  <Switch
+                    id="privat"
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
               />
             </div>
           </Field>
         </CardContent>
       </Card>
 
-      {/* Field Khusus Harian */}
+      {/* Khusus harian */}
       {jenis === "harian" && (
         <Card>
           <CardHeader>
             <CardTitle>Hasil Pekerjaan</CardTitle>
-            <CardDescription>
-              Tandai hasil pekerjaan Anda
-            </CardDescription>
+            <CardDescription>Tandai hasil pekerjaan Anda</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field>
                 <FieldLabel htmlFor="hasil">Hasil *</FieldLabel>
                 <Select
+                  value={hasil ?? null}
                   onValueChange={(value) =>
-                    setValue(
-                      "hasil",
-                      value as "selesai" | "tertunda" | "dibatalkan"
-                    )
+                    gantiHasil((value ?? undefined) as FormPekerjaanValues["hasil"])
                   }
                 >
-                  <SelectTrigger id="hasil">
+                  <SelectTrigger id="hasil" aria-invalid={!!errors.hasil}>
                     <SelectValue placeholder="Pilih hasil" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="selesai">✅ Selesai</SelectItem>
-                    <SelectItem value="tertunda">⏸️ Tertunda</SelectItem>
-                    <SelectItem value="dibatalkan">❌ Dibatalkan</SelectItem>
+                    <SelectItem value="belum_mulai">Belum dimulai</SelectItem>
+                    <SelectItem value="selesai">Selesai</SelectItem>
+                    <SelectItem value="tertunda">Tertunda</SelectItem>
+                    <SelectItem value="dibatalkan">Dibatalkan</SelectItem>
                   </SelectContent>
                 </Select>
+                {errors.hasil && <FieldError>{errors.hasil.message}</FieldError>}
               </Field>
             </FieldGroup>
 
-            {hasil === "tertunda" && (
+            {(hasil === "tertunda" || hasil === "dibatalkan") && (
               <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {hasil === "tertunda" && (
+                  <Field>
+                    <FieldLabel htmlFor="tanggalHarapan">
+                      Tanggal Penyelesaian Diharapkan *
+                    </FieldLabel>
+                    <Input
+                      id="tanggalHarapan"
+                      type="date"
+                      {...register("tanggalHarapan")}
+                      aria-invalid={!!errors.tanggalHarapan}
+                    />
+                    {errors.tanggalHarapan && (
+                      <FieldError>{errors.tanggalHarapan.message}</FieldError>
+                    )}
+                  </Field>
+                )}
+
                 <Field>
-                  <FieldLabel htmlFor="tanggalHarapan">
-                    Tanggal Penyelesaian Diharapkan *
+                  <FieldLabel htmlFor="alasan">
+                    {hasil === "tertunda" ? "Alasan Tertunda *" : "Alasan Dibatalkan *"}
                   </FieldLabel>
-                  <Input
-                    id="tanggalHarapan"
-                    type="date"
-                    {...register("tanggalHarapan")}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="alasan">Alasan Tertunda *</FieldLabel>
                   <Textarea
                     id="alasan"
                     {...register("alasan")}
-                    placeholder="Jelaskan alasan pekerjaan ditunda"
+                    aria-invalid={!!errors.alasan}
+                    placeholder={
+                      hasil === "tertunda"
+                        ? "Jelaskan alasan pekerjaan ditunda"
+                        : "Jelaskan alasan pekerjaan dibatalkan"
+                    }
                     rows={2}
                   />
-                  {errors.alasan && (
-                    <FieldError>{errors.alasan.message}</FieldError>
-                  )}
+                  {errors.alasan && <FieldError>{errors.alasan.message}</FieldError>}
                 </Field>
               </FieldGroup>
-            )}
-
-            {hasil === "dibatalkan" && (
-              <Field>
-                <FieldLabel htmlFor="alasan">Alasan Dibatalkan *</FieldLabel>
-                <Textarea
-                  id="alasan"
-                  {...register("alasan")}
-                  placeholder="Jelaskan alasan pekerjaan dibatalkan"
-                  rows={2}
-                />
-                {errors.alasan && (
-                  <FieldError>{errors.alasan.message}</FieldError>
-                )}
-              </Field>
             )}
           </CardContent>
         </Card>
       )}
 
-      {/* Field Khusus Kolaborasi */}
-      {jenis === "kolaborasi" && (
+      {/* Khusus kolaborasi */}
+      {jenisEfektif === "kolaborasi" && (
         <Card>
           <CardHeader>
             <CardTitle>Informasi Kolaborasi</CardTitle>
@@ -422,12 +594,11 @@ export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: Formuli
           <CardContent className="space-y-6">
             <FieldGroup className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Field>
-                <FieldLabel htmlFor="pihakKolaborator">
-                  Pihak Kolaborator *
-                </FieldLabel>
+                <FieldLabel htmlFor="pihakKolaborator">Pihak Kolaborator *</FieldLabel>
                 <Input
                   id="pihakKolaborator"
                   {...register("pihakKolaborator")}
+                  aria-invalid={!!errors.pihakKolaborator}
                   placeholder="Nama organisasi atau individu"
                 />
                 {errors.pihakKolaborator && (
@@ -437,31 +608,37 @@ export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: Formuli
 
               <Field>
                 <FieldLabel htmlFor="lingkup">Lingkup *</FieldLabel>
-                <Select
-                  onValueChange={(value) =>
-                    setValue("lingkup", value as "internal" | "eksternal")
-                  }
-                >
-                  <SelectTrigger id="lingkup">
-                    <SelectValue placeholder="Pilih lingkup" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="internal">
-                      🏢 Internal (sesama unit yayasan)
-                    </SelectItem>
-                    <SelectItem value="eksternal">
-                      🌐 Eksternal (di luar yayasan)
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <Controller
+                  name="lingkup"
+                  control={control}
+                  render={({ field }) => (
+                    <Select
+                      value={field.value ?? null}
+                      onValueChange={(value) => field.onChange(value ?? undefined)}
+                    >
+                      <SelectTrigger id="lingkup" aria-invalid={!!errors.lingkup}>
+                        <SelectValue placeholder="Pilih lingkup" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="internal">
+                          Internal (sesama unit yayasan)
+                        </SelectItem>
+                        <SelectItem value="eksternal">
+                          Eksternal (di luar yayasan)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                {errors.lingkup && <FieldError>{errors.lingkup.message}</FieldError>}
               </Field>
             </FieldGroup>
           </CardContent>
         </Card>
       )}
 
-      {/* Field Khusus Proyek & Kolaborasi - Tahap */}
-      {(jenis === "proyek" || jenis === "kolaborasi") && (
+      {/* Tahap: proyek & kolaborasi (termasuk hasil auto-konversi) */}
+      {jenisEfektif !== "harian" && (
         <Card>
           <CardHeader>
             <CardTitle>Tahap Pekerjaan</CardTitle>
@@ -469,13 +646,24 @@ export function FormulirPekerjaan({ kategori, pengguna, currentUserId }: Formuli
               Pecah pekerjaan menjadi beberapa tahap untuk melacak progress
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <FormTahap tahap={tahap} onChange={setTahap} />
+          <CardContent className="space-y-3">
+            <FormTahap
+              tahap={tahap}
+              onChange={(nilai) => {
+                setTahap(nilai);
+                if (tahapError) setTahapError(null);
+              }}
+            />
+            {tahapError && (
+              <p role="alert" className="text-sm text-destructive">
+                {tahapError}
+              </p>
+            )}
           </CardContent>
         </Card>
       )}
 
-      {/* Tombol Submit */}
+      {/* Submit */}
       <div className="flex justify-end gap-3 pt-4">
         <Button type="button" variant="outline" onClick={() => router.back()}>
           Batal

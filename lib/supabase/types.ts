@@ -294,6 +294,131 @@ export type Database = {
           },
         ]
       }
+      ulang_tahun: {
+        Row: {
+          dibuat_di: string
+          dibuat_oleh: string | null
+          id: number
+          nama_karyawan: string
+          jabatan: string | null
+          unit: string | null
+          tanggal_lahir: string
+        }
+        Insert: {
+          dibuat_di?: string
+          dibuat_oleh?: string | null
+          id?: never
+          nama_karyawan: string
+          jabatan?: string | null
+          unit?: string | null
+          tanggal_lahir: string
+        }
+        Update: {
+          dibuat_di?: string
+          dibuat_oleh?: string | null
+          id?: never
+          nama_karyawan?: string
+          jabatan?: string | null
+          unit?: string | null
+          tanggal_lahir?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ulang_tahun_dibuat_oleh_fkey"
+            columns: ["dibuat_oleh"]
+            isOneToOne: false
+            referencedRelation: "profil"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kegiatan: {
+        Row: {
+          dibuat_di: string
+          dibuat_oleh: string | null
+          deskripsi: string | null
+          diperbarui_di: string
+          frekuensi: Database["public"]["Enums"]["frekuensi_ulang"] | null
+          hari_minggu: string[] | null
+          id: number
+          induk_id: number | null
+          interval_ulang: number | null
+          jam_mulai: string
+          jam_selesai: string
+          jumlah_kejadian: number | null
+          jenis: Database["public"]["Enums"]["jenis_kegiatan"]
+          link_online: string | null
+          lokasi: string | null
+          nama: string
+          pengecualian: string[]
+          berulang: boolean
+          tanggal: string
+          tanggal_asli: string | null
+          berakhir_pada: string | null
+        }
+        Insert: {
+          dibuat_di?: string
+          dibuat_oleh?: string | null
+          deskripsi?: string | null
+          diperbarui_di?: string
+          frekuensi?: Database["public"]["Enums"]["frekuensi_ulang"] | null
+          hari_minggu?: string[] | null
+          id?: never
+          induk_id?: number | null
+          interval_ulang?: number | null
+          jam_mulai: string
+          jam_selesai: string
+          jumlah_kejadian?: number | null
+          jenis?: Database["public"]["Enums"]["jenis_kegiatan"]
+          link_online?: string | null
+          lokasi?: string | null
+          nama: string
+          pengecualian?: string[]
+          berulang?: boolean
+          tanggal: string
+          tanggal_asli?: string | null
+          berakhir_pada?: string | null
+        }
+        Update: {
+          dibuat_di?: string
+          dibuat_oleh?: string | null
+          deskripsi?: string | null
+          diperbarui_di?: string
+          frekuensi?: Database["public"]["Enums"]["frekuensi_ulang"] | null
+          hari_minggu?: string[] | null
+          id?: never
+          induk_id?: number | null
+          interval_ulang?: number | null
+          jam_mulai?: string
+          jam_selesai?: string
+          jumlah_kejadian?: number | null
+          jenis?: Database["public"]["Enums"]["jenis_kegiatan"]
+          link_online?: string | null
+          lokasi?: string | null
+          nama?: string
+          pengecualian?: string[]
+          berulang?: boolean
+          tanggal?: string
+          tanggal_asli?: string | null
+          berakhir_pada?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kegiatan_dibuat_oleh_fkey"
+            columns: ["dibuat_oleh"]
+            isOneToOne: false
+            referencedRelation: "profil"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kegiatan_induk_id_fkey"
+            columns: ["induk_id"]
+            isOneToOne: false
+            referencedRelation: "kegiatan"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       view_persentase_pekerjaan: {
@@ -318,10 +443,12 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      hasil_pekerjaan: "selesai" | "tertunda" | "dibatalkan"
+      hasil_pekerjaan: "belum_mulai"|"selesai" | "tertunda" | "dibatalkan"
+      jenis_kegiatan: "offline" | "online"
       jenis_pekerjaan: "harian" | "proyek" | "kolaborasi"
       lingkup_kolaborasi: "internal" | "eksternal"
       peran: "super_admin" | "hcm" | "karyawan"
+      frekuensi_ulang: "harian" | "mingguan" | "bulanan" | "tahunan"
       status_persetujuan:
         | "ditulis"
         | "menunggu_persetujuan"
@@ -460,7 +587,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      hasil_pekerjaan: ["selesai", "tertunda", "dibatalkan"],
+      hasil_pekerjaan: ["belum_mulai","selesai", "tertunda", "dibatalkan"],
       jenis_pekerjaan: ["harian", "proyek", "kolaborasi"],
       lingkup_kolaborasi: ["internal", "eksternal"],
       peran: ["super_admin", "hcm", "karyawan"],

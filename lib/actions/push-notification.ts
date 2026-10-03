@@ -44,7 +44,7 @@ export async function simpanPushSubscription(subscription: {
         updated_at: new Date().toISOString(),
       },
       {
-        onConflict: "user_id,endpoint",
+        onConflict: "endpoint",
       }
     );
 
@@ -82,66 +82,9 @@ export async function hapusPushSubscription(endpoint: string): Promise<HasilOper
   return { berhasil: true, pesan: "Push notification berhasil dinonaktifkan" };
 }
 
-/**
- * Kirim push notification ke semua HC (untuk pekerjaan non-privat)
- */
-export async function kirimNotifikasiPekerjaanBaru(pekerjaan: {
-  id: number;
-  nama: string;
-  jenis: string;
-  pembuat_id: string;
-  penanggung_jawab_id: string;
-}): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
 
-  // Ambil semua subscription HC (kecuali pembuat)
-  const { data: subscriptions, error } = await supabase
-    .from("push_subscriptions")
-    .select("endpoint, keys, user_id")
-    .neq("user_id", pekerjaan.pembuat_id);
 
-  if (error) {
-    console.error("Error mengambil subscriptions:", error);
-    return { berhasil: false, galat: "Gagal mengambil daftar subscription" };
-  }
 
-  if (!subscriptions || subscriptions.length === 0) {
-    return { berhasil: true, pesan: "Tidak ada user untuk dikirim notifikasi" };
-  }
-
-  // Kirim notifikasi ke semua subscriber
-  const results = await Promise.allSettled(
-    subscriptions.map(async (sub) => {
-      const payload = JSON.stringify({
-        title: "📋 Pekerjaan Baru",
-        body: `${pekerjaan.pembuat_id === sub.user_id ? "Anda" : "Tim HC"} membuat pekerjaan baru: ${pekerjaan.nama}`,
-        url: `/pekerjaan/${pekerjaan.id}`,
-        icon: "/icon-192x192.png",
-      });
-
-      try {
-        await fetch(sub.endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            TTL: "86400",
-          },
-          body: payload,
-        });
-      } catch (err) {
-        console.error("Error mengirim notifikasi:", err);
-      }
-    })
-  );
-
-  const successCount = results.filter((r) => r.status === "fulfilled").length;
-
-  return {
-    berhasil: true,
-    data: { sent: successCount, total: subscriptions.length },
-    pesan: `Notifikasi dikirim ke ${successCount} user`,
-  };
-}
 
 /**
  * Jadwalkan deadline reminder

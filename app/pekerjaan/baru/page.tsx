@@ -37,7 +37,7 @@ async function FormulirPekerjaanContent() {
           </div>
         </div>
       </div>
-      <div className="max-w-2xl">
+      <div className="max-w-3xl mx-auto">
         <FormulirPekerjaan
           kategori={kategori}
           pengguna={pengguna}
