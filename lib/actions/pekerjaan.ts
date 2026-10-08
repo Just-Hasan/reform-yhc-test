@@ -283,281 +283,76 @@ export async function hapusPekerjaan(id: number): Promise<HasilOperasi> {
 }
 
 // ========================
+// HASIL PEKERJAAN HARIAN
+// ========================
+
+/**
+ * Update hasil pekerjaan harian dengan alasan opsional.
+ * Untuk hasil "tertunda" dan "dibatalkan", alasan wajib diisi.
+ */
+export async function updateHasilPekerjaan(
+  id: number,
+  hasil: "belum_mulai" | "selesai" | "tertunda" | "dibatalkan",
+  alasan?: string | null,
+  tanggalHarapan?: string | null
+): Promise<HasilOperasi> {
+  const supabase = await buatKlienServer();
+
+  // Validasi: tertunda dan dibatalkan wajib ada alasan
+  if ((hasil === "tertunda" || hasil === "dibatalkan") && !alasan) {
+    return {
+      berhasil: false,
+      galat: "Alasan wajib diisi untuk hasil tertunda atau dibatalkan",
+    };
+  }
+
+  // Validasi: tertunda wajib ada tanggal harapan
+  if (hasil === "tertunda" && !tanggalHarapan) {
+    return {
+      berhasil: false,
+      galat: "Tanggal penyelesaian yang diharapkan wajib diisi untuk hasil tertunda",
+    };
+  }
+
+  const updateData: Record<string, unknown> = { hasil };
+
+  // Clear alasan dan tanggal_harapan jika hasil bukan tertunda/dibatalkan
+  if (hasil === "selesai" || hasil === "belum_mulai") {
+    updateData.alasan = null;
+    updateData.tanggal_harapan = null;
+  } else {
+    if (alasan) updateData.alasan = alasan;
+    if (tanggalHarapan) updateData.tanggal_harapan = tanggalHarapan;
+  }
+
+  const { error } = await supabase
+    .from("pekerjaan")
+    .update(updateData)
+    .eq("id", id);
+
+  if (error) {
+    return {
+      berhasil: false,
+      galat: `Gagal mengupdate hasil pekerjaan: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/pekerjaan");
+  revalidatePath(`/pekerjaan/${id}`);
+
+  return {
+    berhasil: true,
+    pesan: "Hasil pekerjaan berhasil diperbarui",
+  };
+}
+
+// ========================
 // PERSETUJUAN
 // ========================
 
 /**
  * Kirim pekerjaan untuk persetujuan HCM.
  */
-export async function kirimPersetujuan(id: number): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
 
-  const { error } = await supabase
-    .from("pekerjaan")
-    .update({ status_persetujuan: "menunggu_persetujuan" })
-    .eq("id", id)
-    .eq("status_persetujuan", "ditulis"); // Hanya jika statusnya "ditulis"
 
-  if (error) {
-    return {
-      berhasil: false,
-      galat: `Gagal mengirim untuk persetujuan: ${error.message}`,
-    };
-  }
 
-  revalidatePath("/pekerjaan");
-  revalidatePath(`/pekerjaan/${id}`);
-
-  return {
-    berhasil: true,
-    pesan: "Pekerjaan berhasil dikirim untuk persetujuan",
-  };
-}
-
-/**
- * Setujui pekerjaan oleh HCM.
- */
-export async function setujuiPekerjaan(
-  id: number,
-  catatan?: string
-): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
-
-  // Cek apakah user adalah HCM/Super Admin (RLS akan menangani ini)
-  // Tapi kita juga bisa verifikasi di sini
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { berhasil: false, galat: "Sesi login tidak valid" };
-  }
-
-  // Cek profil user
-  const { data: profil } = await supabase
-    .from("profil")
-    .select("peran")
-    .eq("id", user.id)
-    .single();
-
-  if (!profil || !["hcm", "super_admin"].includes(profil.peran)) {
-    return {
-      berhasil: false,
-      galat: "Hanya HCM atau Super Admin yang bisa menyetujui pekerjaan",
-    };
-  }
-
-  const { error } = await supabase
-    .from("pekerjaan")
-    .update({
-      status_persetujuan: "disetujui",
-      catatan_persetujuan: catatan ?? null,
-    })
-    .eq("id", id)
-    .eq("status_persetujuan", "menunggu_persetujuan");
-
-  if (error) {
-    return {
-      berhasil: false,
-      galat: `Gagal menyetujui pekerjaan: ${error.message}`,
-    };
-  }
-
-  revalidatePath("/pekerjaan");
-  revalidatePath(`/pekerjaan/${id}`);
-  revalidatePath("/persetujuan");
-
-  return {
-    berhasil: true,
-    pesan: "Pekerjaan berhasil disetujui",
-  };
-}
-
-/**
- * Kembalikan pekerjaan ke pembuat (butuh revisi).
- */
-export async function kembalikanPekerjaan(
-  id: number,
-  catatan: string
-): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
-
-  if (!catatan || catatan.trim().length === 0) {
-    return {
-      berhasil: false,
-      galat: "Catatan revisi wajib diisi",
-    };
-  }
-
-  // Verifikasi HCM/Super Admin
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { berhasil: false, galat: "Sesi login tidak valid" };
-  }
-
-  const { data: profil } = await supabase
-    .from("profil")
-    .select("peran")
-    .eq("id", user.id)
-    .single();
-
-  if (!profil || !["hcm", "super_admin"].includes(profil.peran)) {
-    return {
-      berhasil: false,
-      galat: "Hanya HCM atau Super Admin yang bisa mengembalikan pekerjaan",
-    };
-  }
-
-  const { error } = await supabase
-    .from("pekerjaan")
-    .update({
-      status_persetujuan: "dikembalikan",
-      catatan_persetujuan: catatan,
-    })
-    .eq("id", id)
-    .eq("status_persetujuan", "menunggu_persetujuan");
-
-  if (error) {
-    return {
-      berhasil: false,
-      galat: `Gagal mengembalikan pekerjaan: ${error.message}`,
-    };
-  }
-
-  revalidatePath("/pekerjaan");
-  revalidatePath(`/pekerjaan/${id}`);
-  revalidatePath("/persetujuan");
-
-  return {
-    berhasil: true,
-    pesan: "Pekerjaan berhasil dikembalikan untuk revisi",
-  };
-}
-
-// ========================
-// TAHAP
-// ========================
-
-/**
- * Tambah tahap baru ke pekerjaan.
- */
-export async function tambahTahap(
-  pekerjaanId: number,
-  input: unknown
-): Promise<HasilOperasi<{ id: number }>> {
-  const supabase = await buatKlienServer();
-
-  const hasilValidasi = skemaTahap.safeParse(input);
-  if (!hasilValidasi.success) {
-    return {
-      berhasil: false,
-      galat: hasilValidasi.error.issues
-        .map((e: z.ZodIssue) => `${e.path.join(".")}: ${e.message}`)
-        .join(", "),
-    };
-  }
-
-  const { error } = await supabase.from("tahap").insert({
-    pekerjaan_id: pekerjaanId,
-    nama: hasilValidasi.data.nama,
-    status: hasilValidasi.data.status,
-    tanggal: hasilValidasi.data.tanggal,
-    urutan: hasilValidasi.data.urutan,
-  });
-
-  if (error) {
-    return {
-      berhasil: false,
-      galat: `Gagal menambah tahap: ${error.message}`,
-    };
-  }
-
-  revalidatePath(`/pekerjaan/${pekerjaanId}`);
-
-  return {
-    berhasil: true,
-    data: { id: pekerjaanId },
-    pesan: "Tahap berhasil ditambahkan",
-  };
-}
-
-/**
- * Update tahap.
- */
-export async function updateTahap(
-  tahapId: number,
-  pekerjaanId: number,
-  input: unknown
-): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
-
-  const hasilValidasi = skemaUpdateTahap.safeParse(input);
-  if (!hasilValidasi.success) {
-    return {
-      berhasil: false,
-      galat: hasilValidasi.error.issues
-        .map((e: z.ZodIssue) => `${e.path.join(".")}: ${e.message}`)
-        .join(", "),
-    };
-  }
-
-  const data = hasilValidasi.data;
-  const updateData: Record<string, unknown> = {};
-
-  if (data.nama !== undefined) updateData.nama = data.nama;
-  if (data.status !== undefined) updateData.status = data.status;
-  if (data.tanggal !== undefined) updateData.tanggal = data.tanggal;
-  if (data.tanggal_mulai !== undefined) updateData.tanggal_mulai = data.tanggal_mulai;
-  if (data.urutan !== undefined) updateData.urutan = data.urutan;
-  if (data.catatan !== undefined) updateData.catatan = data.catatan;
-  if (data.alasan !== undefined) updateData.alasan = data.alasan;
-
-  const { error } = await supabase
-    .from("tahap")
-    .update(updateData)
-    .eq("id", tahapId);
-
-  if (error) {
-    return {
-      berhasil: false,
-      galat: `Gagal mengupdate tahap: ${error.message}`,
-    };
-  }
-
-  revalidatePath(`/pekerjaan/${pekerjaanId}`);
-
-  return {
-    berhasil: true,
-    pesan: "Tahap berhasil diperbarui",
-  };
-}
-
-/**
- * Hapus tahap.
- */
-export async function hapusTahap(
-  tahapId: number,
-  pekerjaanId: number
-): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
-
-  const { error } = await supabase
-    .from("tahap")
-    .delete()
-    .eq("id", tahapId);
-
-  if (error) {
-    return {
-      berhasil: false,
-      galat: `Gagal menghapus tahap: ${error.message}`,
-    };
-  }
-
-  revalidatePath(`/pekerjaan/${pekerjaanId}`);
-
-  return {
-    berhasil: true,
-    pesan: "Tahap berhasil dihapus",
-  };
-}

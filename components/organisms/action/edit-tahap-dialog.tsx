@@ -27,7 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
-import { updateTahap } from "@/lib/actions/pekerjaan";
+import { updateTahap } from "@/lib/actions/tahap";
 
 interface TahapItem {
   id: number;

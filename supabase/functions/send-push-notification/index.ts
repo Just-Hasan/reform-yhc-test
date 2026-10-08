@@ -64,16 +64,16 @@ Deno.serve(async (req) => {
     console.log("Table:", payload.table);
 
     // Cek apakah ini INSERT event untuk push_notification_jobs
-    // if (payload.type !== "INSERT" || payload.table !== "push_notification_jobs") {
-    //   console.log("Skipped: bukan INSERT event untuk push_notification_jobs");
-    //   return new Response(JSON.stringify({
-    //     message: "Skipped",
-    //     reason: `event: ${payload.type}, table: ${payload.table}`
-    //   }), {
-    //     status: 200,
-    //     headers: { "Content-Type": "application/json" },
-    //   });
-    // }
+    if (payload.type !== "INSERT" || payload.table !== "push_notification_jobs") {
+      console.log("Skipped: bukan INSERT event untuk push_notification_jobs");
+      return new Response(JSON.stringify({
+        message: "Skipped",
+        reason: `event: ${payload.type}, table: ${payload.table}`
+      }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
 
     const job = payload.record;
     console.log(`Memproses push notification job: ${job.id}`);

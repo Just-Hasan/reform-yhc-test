@@ -45,9 +45,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { formatTanggalSingkat } from "@/lib/tanggal";
-import { hapusPekerjaan } from "@/lib/actions/pekerjaan";
+import { hapusPekerjaan, updateHasilPekerjaan } from "@/lib/actions/pekerjaan";
 
 interface Tahap {
   id: number;
@@ -73,6 +76,7 @@ interface Pekerjaan {
   tahap_selesai: number | null;
   total_tahap: number | null;
   tahap?: Tahap[];
+  hasil: string | null;
 }
 
 interface DaftarPekerjaanProps {
@@ -98,6 +102,14 @@ const STATUS_TAHAP_CONFIG: Record<string, { icon: React.ComponentType<{ classNam
   tertunda: { icon: RotateCcw, color: "text-yellow-500", label: "Tertunda" },
   selesai: { icon: CheckCircle2, color: "text-green-500", label: "Selesai" },
   dibatalkan: { icon: XCircle, color: "text-red-500", label: "Dibatalkan" },
+};
+
+// Konfigurasi hasil pekerjaan harian
+const STATUS_HASIL_CONFIG: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; label: string; backgroundColor:string }> = {
+  belum_mulai: { icon: Circle, color: "#f8f9fa", label: "Belum Mulai", backgroundColor: "#343a40" },
+  selesai: { icon: CheckCircle2, color: "#ebfbee", label: "Selesai",backgroundColor:"#2b8a3e" },
+  tertunda: { icon: RotateCcw, color: "#fff9db", label: "Tertunda", backgroundColor:"#e67700" },
+  dibatalkan: { icon: XCircle, color: "#fff5f5", label: "Dibatalkan",backgroundColor:"#c92a2a" },
 };
 
 // Konfigurasi jenis pekerjaan untuk tabs
@@ -133,7 +145,15 @@ export function DaftarPekerjaan({
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedPekerjaan, setSelectedPekerjaan] = useState<Pekerjaan | null>(null);
+  const [updatingHasilId, setUpdatingHasilId] = useState<number | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  // State untuk dialog alasan hasil pekerjaan
+  const [alasanDialogOpen, setAlasanDialogOpen] = useState(false);
+  const [selectedHasilType, setSelectedHasilType] = useState<"tertunda" | "dibatalkan" | null>(null);
+  const [alasanPekerjaanId, setAlasanPekerjaanId] = useState<number | null>(null);
+  const [alasanInput, setAlasanInput] = useState("");
+  const [tanggalHarapanInput, setTanggalHarapanInput] = useState("");
 
   // Filter change handler
   const handleFilterChange = useCallback(
@@ -236,6 +256,81 @@ export function DaftarPekerjaan({
     }
   }, [selectedPekerjaan]);
 
+  // Update hasil pekerjaan harian (langsung tanpa alasan)
+  const handleUpdateHasilLangsung = useCallback(
+    async (id: number, hasil: "belum_mulai" | "selesai") => {
+      setUpdatingHasilId(id);
+      try {
+        const result = await updateHasilPekerjaan(id, hasil);
+
+        if (result.berhasil) {
+          toast.success(result.pesan ?? "Hasil pekerjaan berhasil diperbarui!");
+          // Update local state
+          setPekerjaan((prev) =>
+            prev.map((p) => (p.id === id ? { ...p, hasil } : p))
+          );
+        } else {
+          toast.error(result.galat);
+        }
+      } finally {
+        setUpdatingHasilId(null);
+      }
+    },
+    []
+  );
+
+  // Buka dialog alasan untuk tertunda/dibatalkan
+  const handleBukaDialogAlasan = useCallback(
+    (id: number, hasil: "tertunda" | "dibatalkan") => {
+      setAlasanPekerjaanId(id);
+      setSelectedHasilType(hasil);
+      setAlasanInput("");
+      setTanggalHarapanInput("");
+      setAlasanDialogOpen(true);
+    },
+    []
+  );
+
+  // Submit alasan dari dialog
+  const handleSubmitAlasan = useCallback(async () => {
+    if (!alasanPekerjaanId || !selectedHasilType) return;
+
+    if (!alasanInput.trim()) {
+      toast.error("Alasan wajib diisi");
+      return;
+    }
+
+    if (selectedHasilType === "tertunda" && !tanggalHarapanInput) {
+      toast.error("Tanggal penyelesaian yang diharapkan wajib diisi");
+      return;
+    }
+
+    setUpdatingHasilId(alasanPekerjaanId);
+    try {
+      const result = await updateHasilPekerjaan(
+        alasanPekerjaanId,
+        selectedHasilType,
+        alasanInput.trim(),
+        selectedHasilType === "tertunda" ? tanggalHarapanInput : null
+      );
+
+      if (result.berhasil) {
+        toast.success(result.pesan ?? "Hasil pekerjaan berhasil diperbarui!");
+        setAlasanDialogOpen(false);
+        // Update local state
+        setPekerjaan((prev) =>
+          prev.map((p) =>
+            p.id === alasanPekerjaanId ? { ...p, hasil: selectedHasilType } : p
+          )
+        );
+      } else {
+        toast.error(result.galat);
+      }
+    } finally {
+      setUpdatingHasilId(null);
+    }
+  }, [alasanPekerjaanId, selectedHasilType, alasanInput, tanggalHarapanInput]);
+
   // Toggle expand/collapse for tahap accordion
   const toggleExpand = useCallback((id: number) => {
     setExpandedItems((prev) => {
@@ -336,9 +431,11 @@ export function DaftarPekerjaan({
       <div className="grid gap-4">
         {pekerjaan.map((p) => {
           const isProyekOrKolaborasi = p.jenis === "proyek" || p.jenis === "kolaborasi";
+          const isHarian = p.jenis === "harian";
           const isOwner = p.pembuat_id === profilId;
           const isExpanded = expandedItems.has(p.id);
           const hasTahap = isProyekOrKolaborasi && p.tahap && p.tahap.length > 0;
+          const hasilConfig = p.hasil ? STATUS_HASIL_CONFIG[p.hasil] : null; 
 
           return (
             <Card key={p.id} className="overflow-hidden">
@@ -370,19 +467,28 @@ export function DaftarPekerjaan({
                         <span>-</span>
                         <span>{formatTanggalSingkat(p.tanggal)}</span>
                         <span>-</span>
-                        <Badge variant="secondary" className="text-xs">{p.jenis}</Badge>
-                        <Badge
-                          variant={
-                            p.status_persetujuan === "disetujui" ? "default" :
-                            p.status_persetujuan === "menunggu_persetujuan" ? "outline" :
-                            p.status_persetujuan === "ditolak" ? "destructive" :
-                            p.status_persetujuan === "dikembalikan" ? "destructive" :
-                            "secondary"
-                          }
-                          className="text-xs"
-                        >
-                          {p.status_persetujuan}
-                        </Badge>
+                        <Badge variant="secondary" className="text-xs capitalize">{p.jenis}</Badge>
+
+                        {/* Hasil badge untuk pekerjaan harian */}
+                        {isHarian && p.hasil && hasilConfig && (
+                          <>
+                            <span>-</span>
+                            <Badge
+                              variant="secondary"
+                              className="text-xs flex items-center gap-1"
+                              style={{
+  color: hasilConfig.color,
+  backgroundColor: hasilConfig.backgroundColor
+}}
+                            >
+                              {(() => {
+                                const Icon = hasilConfig.icon;
+                                return <Icon className="size-3" />;
+                              })()}
+                              {hasilConfig.label}
+                            </Badge>
+                          </>
+                        )}
                       </div>
 
                       {/* Progress Bar for Proyek/Kolaborasi */}
@@ -424,6 +530,61 @@ export function DaftarPekerjaan({
                           <ChevronDown className="size-4" />
                         )}
                       </Button>
+                    )}
+
+                    {/* Dropdown update hasil untuk pekerjaan harian */}
+                    {isHarian && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              variant={p.hasil === "selesai" ? "default" : "outline"}
+                              size="sm"
+                              className="h-8 text-xs gap-1"
+                              disabled={updatingHasilId === p.id}
+                            >
+                              {updatingHasilId === p.id ? (
+                                <Clock className="size-3 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="size-3" />
+                              )}
+                              Update Hasil
+                            </Button>
+                          }
+                        />
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onClick={() => handleUpdateHasilLangsung(p.id, "selesai")}
+                            className="cursor-pointer"
+                          >
+                            <CheckCircle2 className="size-4 mr-2 text-green-500" />
+                            Selesai
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => handleBukaDialogAlasan(p.id, "tertunda")}
+                            className="cursor-pointer"
+                          >
+                            <RotateCcw className="size-4 mr-2 text-yellow-500" />
+                            Tertunda
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => handleBukaDialogAlasan(p.id, "dibatalkan")}
+                            className="cursor-pointer"
+                          >
+                            <XCircle className="size-4 mr-2 text-red-500" />
+                            Dibatalkan
+                          </DropdownMenuItem>
+                          {p.hasil !== "belum_mulai" && (
+                            <DropdownMenuItem
+                              onClick={() => handleUpdateHasilLangsung(p.id, "belum_mulai")}
+                              className="cursor-pointer"
+                            >
+                              <Circle className="size-4 mr-2 text-muted-foreground" />
+                              Belum Mulai
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
 
                     <DropdownMenu>
@@ -554,6 +715,67 @@ export function DaftarPekerjaan({
             </Button>
             <Button variant="destructive" onClick={handleDelete} disabled={isPending}>
               {isPending ? "Menghapus..." : "Hapus"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Alasan untuk hasil Tertunda/Dibatalkan */}
+      <Dialog open={alasanDialogOpen} onOpenChange={setAlasanDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {selectedHasilType === "tertunda" ? "Tunda Pekerjaan" : "Batalkan Pekerjaan"}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedHasilType === "tertunda"
+                ? "Mohon berikan alasan mengapa pekerjaan ini ditunda dan tanggal penyelesaian yang diharapkan."
+                : "Mohon berikan alasan mengapa pekerjaan ini dibatalkan."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="alasan">
+                Alasan <span className="text-destructive">*</span>
+              </Label>
+              <Textarea
+                id="alasan"
+                placeholder={
+                  selectedHasilType === "tertunda"
+                    ? "Contoh: Menunggu konfirmasi dari pihak terkait..."
+                    : "Contoh: Pekerjaan tidak bisa dilanjutkan karena..."
+                }
+                value={alasanInput}
+                onChange={(e) => setAlasanInput(e.target.value)}
+                rows={3}
+              />
+            </div>
+
+            {selectedHasilType === "tertunda" && (
+              <div className="space-y-2">
+                <Label htmlFor="tanggalHarapan">
+                  Tanggal Penyelesaian yang Diharapkan <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="tanggalHarapan"
+                  type="date"
+                  value={tanggalHarapanInput}
+                  onChange={(e) => setTanggalHarapanInput(e.target.value)}
+                  min={new Date().toISOString().split("T")[0]}
+                />
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAlasanDialogOpen(false)}>
+              Batal
+            </Button>
+            <Button
+              variant={selectedHasilType === "dibatalkan" ? "destructive" : "default"}
+              onClick={handleSubmitAlasan}
+              disabled={isPending || !alasanInput.trim()}
+            >
+              {isPending ? "Menyimpan..." : selectedHasilType === "tertunda" ? "Tunda" : "Batalkan"}
             </Button>
           </DialogFooter>
         </DialogContent>

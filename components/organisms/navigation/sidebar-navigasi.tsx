@@ -63,11 +63,7 @@ const navItems: NavItem[] = [
     href: "/pekerjaan",
     icon: ClipboardList,
   },
-  {
-    title: "Persetujuan",
-    href: "/persetujuan",
-    icon: CheckSquare,
-  },
+  
 ];
 
 const adminItems: NavItem[] = [

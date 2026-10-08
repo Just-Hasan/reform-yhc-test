@@ -1,14 +1,27 @@
 /**
- * Halaman Pengaturan Pengingat Ulang Tahun
+ * Halaman Pengaturan Pengingat
+ * Pengaturan untuk pengingat ulang tahun dan pekerjaan harian
  * Hanya untuk super_admin dan hcm
  */
 
 import { redirect } from "next/navigation";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Bell } from "lucide-react";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
+import { Bell, CalendarCheck } from "lucide-react";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { ambilPengaturan } from "@/lib/actions/pengingat";
+import {
+  ambilPengaturan,
+  ambilPengaturanPekerjaanHarian,
+} from "@/lib/actions/pengingat";
 import { FormPengaturan } from "@/components/form-pengingat";
+import {
+  FormPengaturanPekerjaanHarian,
+} from "@/components/form-pengingat-pekerjaan-harian";
 import AuthenticatedLayout from "@/components/templates/authenticated-layout";
 
 export default async function HalamanPengingat() {
@@ -19,9 +32,9 @@ export default async function HalamanPengingat() {
     redirect("/pekerjaan");
   }
 
+  // Ambil pengaturan pengingat ulang tahun
   const pengaturan = await ambilPengaturan();
 
-  // Default jika tidak ada pengaturan
   const defaultPengaturan = {
     id: 1,
     aktif: true,
@@ -32,16 +45,28 @@ export default async function HalamanPengingat() {
     diubah_oleh: null as string | null,
   };
 
+  // Ambil pengaturan pekerjaan harian
+  const pengaturanPekerjaanHarian = await ambilPengaturanPekerjaanHarian();
+
+  const defaultPengaturanPekerjaanHarian = {
+    id: 1,
+    aktif: false,
+    menit_sebelum_pulang: [30],
+    diubah_di: new Date().toISOString(),
+    diubah_oleh: null as string | null,
+  };
+
   return (
     <AuthenticatedLayout profil={profil}>
       <div className="p-6 space-y-6 max-w-2xl">
         <div>
           <h1 className="text-2xl font-bold">Pengaturan Pengingat</h1>
           <p className="text-sm text-muted-foreground">
-            Kelola notifikasi pengingat ulang tahun karyawan
+            Kelola notifikasi pengingat untuk karyawan
           </p>
         </div>
 
+        {/* Card Pengingat Ulang Tahun */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -50,7 +75,8 @@ export default async function HalamanPengingat() {
             </CardTitle>
             <CardDescription>
               Konfigurasi kapan dan bagaimana notifikasi pengingat dikirim.
-              Notifikasi akan dikirim ke semua pengguna yang mengaktifkan push notification.
+              Notifikasi akan dikirim ke semua pengguna yang mengaktifkan push
+              notification.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -58,6 +84,32 @@ export default async function HalamanPengingat() {
               <FormPengaturan pengaturan={pengaturan} />
             ) : (
               <FormPengaturan pengaturan={defaultPengaturan} />
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Card Pengingat Pekerjaan Harian */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarCheck className="size-5" />
+              Pengingat Pekerjaan Harian
+            </CardTitle>
+            <CardDescription>
+              Konfigurasi pengingat untuk pekerjaan harian yang belum
+              diselesaikan. Notifikasi akan dikirim beberapa menit sebelum jam
+              pulang kantor.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {pengaturanPekerjaanHarian ? (
+              <FormPengaturanPekerjaanHarian
+                pengaturan={pengaturanPekerjaanHarian}
+              />
+            ) : (
+              <FormPengaturanPekerjaanHarian
+                pengaturan={defaultPengaturanPekerjaanHarian}
+              />
             )}
           </CardContent>
         </Card>
