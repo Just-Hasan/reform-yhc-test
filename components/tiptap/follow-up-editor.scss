@@ -1,0 +1,57 @@
+.follow-up-editor-wrapper {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background-color: var(--background);
+}
+
+.follow-up-editor-content {
+  width: 100%;
+}
+
+.follow-up-editor-content .tiptap.ProseMirror.simple-editor {
+  padding: 1rem;
+  min-height: 200px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.follow-up-editor-content .tiptap.ProseMirror.simple-editor:focus {
+  outline: none;
+}
+
+/* Placeholder */
+.follow-up-editor-content .tiptap.ProseMirror.simple-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  height: 0;
+}
+
+/* Task list styling */
+.follow-up-editor-content .tiptap ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.follow-up-editor-content .tiptap ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.follow-up-editor-content .tiptap ul[data-type="taskList"] li > label {
+  flex: 0 0 auto;
+  user-select: none;
+}
+
+.follow-up-editor-content .tiptap ul[data-type="taskList"] li > div {
+  flex: 1 1 auto;
+}
+
+.follow-up-editor-content .tiptap ul[data-type="taskList"] li[data-checked="true"] > div > p {
+  text-decoration: line-through;
+  color: var(--muted-foreground);
+}

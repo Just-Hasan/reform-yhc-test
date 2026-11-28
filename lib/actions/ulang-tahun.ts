@@ -4,7 +4,7 @@
  * Server Actions untuk operasi CRUD ulang tahun karyawan
  */
 
-import { buatKlienServer } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import {
   skemaUlangTahunInput,
@@ -15,7 +15,7 @@ import {
  * Tambah data ulang tahun baru.
  */
 export async function tambahUlangTahun(input: unknown): Promise<HasilOperasi<{ id: number }>> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const validasi = skemaUlangTahunInput.safeParse(input);
   if (!validasi.success) {
@@ -69,7 +69,7 @@ export async function updateUlangTahun(
   id: number,
   input: unknown
 ): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Cek izin terlebih dahulu
   const { data: userData } = await supabase.auth.getUser();
@@ -124,7 +124,7 @@ export async function updateUlangTahun(
  * Hapus data ulang tahun.
  */
 export async function hapusUlangTahun(id: number): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Cek izin terlebih dahulu
   const { data: userData } = await supabase.auth.getUser();

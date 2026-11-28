@@ -3,7 +3,7 @@
  */
 
 import { cache } from "react";
-import { buatKlienServer } from "../server";
+import { createClient } from "../server";
 import type { Kegiatan, FilterKegiatan } from "@/lib/schemas/kegiatan";
 
 /**
@@ -12,12 +12,12 @@ import type { Kegiatan, FilterKegiatan } from "@/lib/schemas/kegiatan";
  */
 export const ambilDaftarKegiatanRentang = cache(
   async (filter: FilterKegiatan): Promise<Kegiatan[]> => {
-    const supabase = await buatKlienServer();
+    const supabase = await createClient();
 
     const { data, error } = await supabase
       .from("kegiatan")
       .select("*")
-      .eq("induk_id", null) // Hanya aturan utama, bukan override
+      .is("induk_id", null) // Hanya aturan utama, bukan override
       .or(
         // Kegiatan tidak berulang dalam rentang
         `and(berulang.eq.false,tanggal.gte.${filter.tanggalMulai},tanggal.lte.${filter.tanggalAkhir})`
@@ -38,7 +38,7 @@ export const ambilDaftarKegiatanRentang = cache(
  * Termasuk override tetapi tidak termasuk induk berulang (karena override punya induk_id).
  */
 export const ambilDaftarKegiatan = cache(async (): Promise<Kegiatan[]> => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("kegiatan")
@@ -58,13 +58,13 @@ export const ambilDaftarKegiatan = cache(async (): Promise<Kegiatan[]> => {
  * Untuk ditampilkan di dashboard atau widget.
  */
 export const ambilKegiatanMendatang = cache(async (): Promise<Kegiatan[]> => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
   const hariIni = new Date().toISOString().split("T")[0];
 
   const { data, error } = await supabase
     .from("kegiatan")
     .select("*")
-    .eq("induk_id", null) // Hanya aturan utama
+    .is("induk_id", null) // Hanya aturan utama
     .or(
       `and(berulang.eq.false,tanggal.gte.${hariIni}),and(berulang.eq.true)`
     )
@@ -83,7 +83,7 @@ export const ambilKegiatanMendatang = cache(async (): Promise<Kegiatan[]> => {
  * Ambil satu kegiatan berdasarkan ID (termasuk override).
  */
 export const ambilKegiatan = cache(async (id: number): Promise<Kegiatan | null> => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("kegiatan")
@@ -102,7 +102,7 @@ export const ambilKegiatan = cache(async (id: number): Promise<Kegiatan | null> 
  * Ambil kegiatan berdasarkan IDInduk (override).
  */
 export const ambilOverride = cache(async (indukId: number): Promise<Kegiatan[]> => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("kegiatan")

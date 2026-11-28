@@ -4,7 +4,7 @@
  * Server Actions untuk Push Notifications
  */
 
-import { buatKlienServer } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 
 // VAPID keys - harus diset di environment variables
@@ -22,7 +22,7 @@ export async function simpanPushSubscription(subscription: {
   endpoint: string;
   keys: { p256dh: string; auth: string };
 }): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Ambil user yang login
   const {
@@ -59,7 +59,7 @@ export async function simpanPushSubscription(subscription: {
  * Hapus push subscription
  */
 export async function hapusPushSubscription(endpoint: string): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -96,7 +96,7 @@ export async function jadwalkanDeadlineReminder(pekerjaan: {
   penanggung_jawab_id: string;
   pembuat_id: string;
 }): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Hitung 1 hari sebelum deadline
   if (!pekerjaan.tanggal_selesai) {
@@ -167,7 +167,7 @@ export async function getDeadlineRemindersToSend(): Promise<
     keys: { p256dh: string; auth: string };
   }>
 > {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const now = new Date().toISOString();
 
@@ -226,7 +226,7 @@ export async function getDeadlineRemindersToSend(): Promise<
  * Tandai notifikasi sudah dikirim
  */
 export async function tandaiNotifikasiTerkitim(id: string): Promise<void> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
   await supabase
     .from("scheduled_notifications")
     .update({ sent_at: new Date().toISOString() })

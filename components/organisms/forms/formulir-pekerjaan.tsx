@@ -45,9 +45,41 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { buatPekerjaan } from "@/lib/actions/pekerjaan";
+import { FormPengulangan } from "@/components/form-pengulangan";
+import type { AturanBerulangFormValue } from "@/components/form-pengulangan";
 import { FormTahap } from "../action/form-tahap";
 import { MultiSelectKategori } from "../selection/multi-select-kategori";
 import { MultiSelectKolaborator } from "../selection/multi-select-kolaborator";
+
+// ============================================
+// Label mapping untuk Select
+// ============================================
+
+const LABEL_JENIS: Record<string, string> = {
+  harian: "Harian — Selesai dalam satu hari",
+  proyek: "Proyek/Program — Bertahap",
+  kolaborasi: "Kolaborasi — Melibatkan pihak lain",
+};
+
+const LABEL_HASIL: Record<string, string> = {
+  belum_mulai: "Belum Dimulai",
+  selesai: "Selesai",
+  tertunda: "Tertunda",
+  dibatalkan: "Dibatalkan",
+};
+
+const LABEL_LINGKUP: Record<string, string> = {
+  internal: "Internal (sesama unit yayasan)",
+  eksternal: "Eksternal (di luar yayasan)",
+};
+
+// Helper untuk format label dari snake_case
+function formatLabel(value: string): string {
+  return value
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
 
 // ============================================
 // Tipe & schema
@@ -160,14 +192,15 @@ interface BangunPayloadArgs {
   tahap: TahapForm[];
   kategoriIds: number[];
   kolaboratorIds: string[];
+  aturanBerulang?: AturanBerulangFormValue;
 }
 
 /** Hanya field yang relevan dengan jenis akhir yang dikirim. */
-function bangunPayload({ data, jenis, tahap, kategoriIds, kolaboratorIds }: BangunPayloadArgs) {
+function bangunPayload({ data, jenis, tahap, kategoriIds, kolaboratorIds, aturanBerulang }: BangunPayloadArgs) {
   const harian = jenis === "harian";
   const kolaborasi = jenis === "kolaborasi";
 
-  return {
+  const payload: Record<string, unknown> = {
     jenis,
     nama: data.nama.trim(),
     keterangan: teks(data.keterangan),
@@ -202,6 +235,19 @@ function bangunPayload({ data, jenis, tahap, kategoriIds, kolaboratorIds }: Bang
             urutan: index,
           })),
   };
+
+  // Pengulangan
+  if (aturanBerulang?.berulang && aturanBerulang.frekuensi) {
+    payload.aturan = {
+      frekuensi: aturanBerulang.frekuensi,
+      interval_ulang: aturanBerulang.interval ?? 1,
+      hari_minggu: aturanBerulang.hariMinggu,
+      berakhir_pada: aturanBerulang.berakhirPada,
+      jumlah_kejadian: aturanBerulang.jumlahKejadian,
+    };
+  }
+
+  return payload;
 }
 
 // ============================================
@@ -220,6 +266,12 @@ export function FormulirPekerjaan({
   const [tahap, setTahap] = useState<TahapForm[]>([]);
   const [selectedKategori, setSelectedKategori] = useState<number[]>([]);
   const [selectedKolaborator, setSelectedKolaborator] = useState<string[]>([]);
+  const [ulang, setUlang] = useState(false);
+  const [aturanBerulang, setAturanBerulang] = useState<AturanBerulangFormValue>({
+    berulang: false,
+    frekuensi: "harian",
+    interval: 1,
+  });
 
   const errorRef = useRef<HTMLDivElement>(null);
 
@@ -246,6 +298,8 @@ export function FormulirPekerjaan({
 
   const jenis = watch("jenis");
   const hasil = watch("hasil");
+  const tanggal = watch("tanggal");
+  const tanggalSelesai = watch("tanggalSelesai");
 
   // Satu sumber kebenaran untuk jenis akhir (dipakai di UI dan payload)
   const jenisEfektif: Jenis =
@@ -332,6 +386,7 @@ export function FormulirPekerjaan({
           tahap,
           kategoriIds: selectedKategori,
           kolaboratorIds: selectedKolaborator,
+          aturanBerulang,
         })
       );
 
@@ -380,12 +435,12 @@ export function FormulirPekerjaan({
               className="w-full md:w-[400px]"
               aria-label="Jenis pekerjaan"
             >
-              <SelectValue placeholder="Pilih jenis pekerjaan" />
+              <SelectValue>{LABEL_JENIS[jenis] ?? jenis}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="harian">Harian — Selesai dalam satu hari</SelectItem>
-              <SelectItem value="proyek">Proyek/Program — Bertahap</SelectItem>
-              <SelectItem value="kolaborasi">Kolaborasi — Melibatkan pihak lain</SelectItem>
+              <SelectItem value="harian"><span>Harian — Selesai dalam satu hari</span></SelectItem>
+              <SelectItem value="proyek"><span>Proyek/Program — Bertahap</span></SelectItem>
+              <SelectItem value="kolaborasi"><span>Kolaborasi — Melibatkan pihak lain</span></SelectItem>
             </SelectContent>
           </Select>
         </CardContent>
@@ -527,13 +582,13 @@ export function FormulirPekerjaan({
                   }
                 >
                   <SelectTrigger id="hasil" aria-invalid={!!errors.hasil}>
-                    <SelectValue placeholder="Pilih hasil" />
+                    <SelectValue>{hasil ? (LABEL_HASIL[hasil] ?? formatLabel(hasil)) : "Pilih hasil"}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="belum_mulai">Belum dimulai</SelectItem>
-                    <SelectItem value="selesai">Selesai</SelectItem>
-                    <SelectItem value="tertunda">Tertunda</SelectItem>
-                    <SelectItem value="dibatalkan">Dibatalkan</SelectItem>
+                    <SelectItem value="belum_mulai"><span>Belum Dimulai</span></SelectItem>
+                    <SelectItem value="selesai"><span>Selesai</span></SelectItem>
+                    <SelectItem value="tertunda"><span>Tertunda</span></SelectItem>
+                    <SelectItem value="dibatalkan"><span>Dibatalkan</span></SelectItem>
                   </SelectContent>
                 </Select>
                 {errors.hasil && <FieldError>{errors.hasil.message}</FieldError>}
@@ -617,14 +672,14 @@ export function FormulirPekerjaan({
                       onValueChange={(value) => field.onChange(value ?? undefined)}
                     >
                       <SelectTrigger id="lingkup" aria-invalid={!!errors.lingkup}>
-                        <SelectValue placeholder="Pilih lingkup" />
+                        <SelectValue>{field.value ? (LABEL_LINGKUP[field.value] ?? formatLabel(field.value)) : "Pilih lingkup"}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="internal">
-                          Internal (sesama unit yayasan)
+                          <span>Internal (sesama unit yayasan)</span>
                         </SelectItem>
                         <SelectItem value="eksternal">
-                          Eksternal (di luar yayasan)
+                          <span>Eksternal (di luar yayasan)</span>
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -653,6 +708,8 @@ export function FormulirPekerjaan({
                 setTahap(nilai);
                 if (tahapError) setTahapError(null);
               }}
+              tanggalMin={tanggal}
+              tanggalMax={tanggalSelesai || undefined}
             />
             {tahapError && (
               <p role="alert" className="text-sm text-destructive">
@@ -662,6 +719,29 @@ export function FormulirPekerjaan({
           </CardContent>
         </Card>
       )}
+
+      {/* Section Pengulangan */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Pengulangan</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Field>
+            <div className="flex items-center justify-between">
+              <FieldLabel>Ulangi pekerjaan ini</FieldLabel>
+              <Switch checked={ulang} onCheckedChange={setUlang} />
+            </div>
+          </Field>
+
+          {ulang && (
+            <FormPengulangan
+              tanggal={watch("tanggal") ?? hariIni()}
+              value={aturanBerulang}
+              onChange={setAturanBerulang}
+            />
+          )}
+        </CardContent>
+      </Card>
 
       {/* Submit */}
       <div className="flex justify-end gap-3 pt-4">

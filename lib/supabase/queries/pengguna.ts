@@ -4,14 +4,14 @@
  */
 
 import { cache } from "react";
-import { buatKlienServer } from "../server";
+import { createClient } from "../server";
 
 /**
  * Ambil daftar semua pengguna (untuk dropdown kolaborator).
  * Di-cache per-request untuk menghindari duplicate calls.
  */
 export const ambilOpsiKolaborator = cache(async () => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("profil")
@@ -29,7 +29,7 @@ export const ambilOpsiKolaborator = cache(async () => {
  * Ambil profil pengguna saat ini.
  */
 export const ambilProfilSaya = cache(async () => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -56,7 +56,7 @@ export const ambilProfilSaya = cache(async () => {
  * Ambil profil pengguna berdasarkan ID.
  */
 export const ambilProfil = cache(async (userId: string) => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data: profil, error } = await supabase
     .from("profil")

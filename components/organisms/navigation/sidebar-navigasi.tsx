@@ -19,6 +19,10 @@ import {
   Cake,
   Calendar,
   Bell,
+  FileText,
+  Briefcase,
+  MessageSquareText,
+  UserPlus,
 } from "lucide-react";
 
 import {
@@ -63,7 +67,12 @@ const navItems: NavItem[] = [
     href: "/pekerjaan",
     icon: ClipboardList,
   },
-  
+  {
+    title: "Follow Up",
+    href: "/follow-up",
+    icon: FileText,
+  },
+
 ];
 
 const adminItems: NavItem[] = [
@@ -91,6 +100,27 @@ const adminItems: NavItem[] = [
     title: "Pengingat",
     href: "/pengingat",
     icon: Bell,
+  },
+];
+
+const rekrutmenItems: NavItem[] = [
+  {
+    title: "Lowongan",
+    href: "/rekrutmen/lowongan",
+    icon: Briefcase,
+  },
+  {
+    title: "Pelamar",
+    href: "/rekrutmen/pelamar",
+    icon: UserPlus,
+  },
+];
+
+const humanCapitalItems: NavItem[] = [
+  {
+    title: "Sesi Satu-Satu",
+    href: "/sesi-satu-satu",
+    icon: MessageSquareText,
   },
 ];
 
@@ -137,7 +167,11 @@ export function SidebarNavigasi({ profil }: SidebarNavigasiProps) {
                 const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
                 return (
                   <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton render={<Link href={item.href} />} data-active={isActive || undefined} className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}>
+                    <SidebarMenuButton
+                      render={<Link href={item.href} prefetch />}
+                      data-active={isActive || undefined}
+                      className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
+                    >
                       <Icon className="size-4" />
                       <span>{item.title}</span>
                     </SidebarMenuButton>
@@ -151,6 +185,54 @@ export function SidebarNavigasi({ profil }: SidebarNavigasiProps) {
         {(profil?.peran === "super_admin" || profil?.peran === "hcm") && (
           <>
             <SidebarGroup>
+              <SidebarGroupLabel className="text-sidebar-foreground/60">Rekrutmen</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {rekrutmenItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    return (
+                      <SidebarMenuItem key={item.href}>
+                        <SidebarMenuButton
+                          render={<Link href={item.href} prefetch />}
+                          data-active={isActive || undefined}
+                          className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
+                        >
+                          <Icon className="size-4" />
+                          <span>{item.title}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+
+            <SidebarGroup>
+              <SidebarGroupLabel className="text-sidebar-foreground/60">Human Capital</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {humanCapitalItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                    return (
+                      <SidebarMenuItem key={item.href}>
+                        <SidebarMenuButton
+                          render={<Link href={item.href} prefetch />}
+                          data-active={isActive || undefined}
+                          className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
+                        >
+                          <Icon className="size-4" />
+                          <span>{item.title}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+
+            <SidebarGroup>
               <SidebarGroupLabel className="text-sidebar-foreground/60">Administrasi</SidebarGroupLabel>
               <SidebarGroupContent>
                 <SidebarMenu>
@@ -159,7 +241,11 @@ export function SidebarNavigasi({ profil }: SidebarNavigasiProps) {
                     const isActive = pathname === item.href;
                     return (
                       <SidebarMenuItem key={item.href}>
-                        <SidebarMenuButton render={<Link href={item.href} />} data-active={isActive || undefined} className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}>
+                        <SidebarMenuButton
+                          render={<Link href={item.href} prefetch />}
+                          data-active={isActive || undefined}
+                          className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
+                        >
                           <Icon className="size-4" />
                           <span>{item.title}</span>
                         </SidebarMenuButton>

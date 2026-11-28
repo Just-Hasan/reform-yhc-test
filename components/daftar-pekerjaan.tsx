@@ -29,6 +29,7 @@ import {
   Briefcase,
   CalendarDays,
   Users,
+  Repeat,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -61,6 +62,17 @@ interface Tahap {
   tanggal: string | null;
 }
 
+interface SeriInfo {
+  id: number;
+  aktif: boolean;
+  tanggal_berikutnya: string | null;
+  frekuensi: string;
+  interval_ulang: number;
+  hari_minggu: string[] | null;
+  berakhir_pada: string | null;
+  jumlah_kejadian: number | null;
+}
+
 interface Pekerjaan {
   id: number;
   nama: string;
@@ -77,6 +89,8 @@ interface Pekerjaan {
   total_tahap: number | null;
   tahap?: Tahap[];
   hasil: string | null;
+  seri_id: number | null;
+  seri: SeriInfo | null;
 }
 
 interface DaftarPekerjaanProps {
@@ -420,6 +434,7 @@ export function DaftarPekerjaan({
             className="h-9 rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
           >
             <option value="terbaru">Terbaru</option>
+            <option value="berulang">Berulang duluan</option>
             <option value="terlama">Terlama</option>
             <option value="nama_asc">Nama A-Z</option>
             <option value="nama_desc">Nama Z-A</option>
@@ -468,6 +483,17 @@ export function DaftarPekerjaan({
                         <span>{formatTanggalSingkat(p.tanggal)}</span>
                         <span>-</span>
                         <Badge variant="secondary" className="text-xs capitalize">{p.jenis}</Badge>
+
+                        {/* Badge berulang */}
+                        {p.seri_id && (
+                          <>
+                            <span>-</span>
+                            <Badge variant="outline" className="text-xs flex items-center gap-1 border-blue-300 text-blue-600">
+                              <Repeat className="size-3" />
+                              Berulang
+                            </Badge>
+                          </>
+                        )}
 
                         {/* Hasil badge untuk pekerjaan harian */}
                         {isHarian && p.hasil && hasilConfig && (

@@ -47,6 +47,11 @@ export type LingkupKolaborasi = z.infer<typeof enumLingkupKolaborasi>;
 export const enumPeran = z.enum(["super_admin", "hcm", "karyawan"]);
 export type Peran = z.infer<typeof enumPeran>;
 
+// Enum untuk pengulangan (didefinisikan di sini agar bisa dipakai di base schema)
+export const enumFrekuensiBerulang = z.enum(["harian", "mingguan", "bulanan", "tahunan"]);
+export const enumHariMinggu = z.enum(["mo", "tu", "we", "th", "fr", "sa", "su"]);
+export type HariMinggu = z.infer<typeof enumHariMinggu>;
+
 // ========================
 // SHARED SCHEMAS
 // ========================
@@ -64,6 +69,16 @@ const skemaPekerjaanBase = z.object({
   privat: z.boolean().default(false),
   kategoriIds: z.array(z.number()).optional(),
   kolaboratorIds: z.array(z.string()).optional(),
+  // Field untuk pengulangan (di-extract dari payload di server action)
+  aturan: z
+    .object({
+      frekuensi: enumFrekuensiBerulang,
+      interval_ulang: z.number().int().min(1),
+      hari_minggu: z.array(enumHariMinggu).optional(),
+      berakhir_pada: z.string().optional(),
+      jumlah_kejadian: z.number().int().positive().optional(),
+    })
+    .optional(),
 });
 
 /**
@@ -235,6 +250,7 @@ export const enumUrutPekerjaan = z.enum([
   "terlama",
   "nama_asc",
   "nama_desc",
+  "berulang",
 ]);
 export type UrutPekerjaan = z.infer<typeof enumUrutPekerjaan>;
 
@@ -250,6 +266,48 @@ export const skemaFilterPekerjaan = z.object({
 });
 
 export type FilterPekerjaan = z.infer<typeof skemaFilterPekerjaan>;
+
+// ========================
+// SCHEMA ATURAN PENGULANGAN
+// ========================
+
+/**
+ * Schema untuk input aturan pengulangan di form
+ */
+export const skemaAturanBerulang = z
+  .object({
+    berulang: z.boolean(),
+    frekuensi: enumFrekuensiBerulang.optional(),
+    interval: z.number().int().min(1).optional(),
+    hariMinggu: z.array(enumHariMinggu).optional(),
+    berakhirPada: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD")
+      .optional(),
+    jumlahKejadian: z.number().int().positive().optional(),
+  })
+  .refine(
+    (data) => {
+      if (!data.berulang || data.frekuensi !== "mingguan") return true;
+      return !!data.hariMinggu && data.hariMinggu.length > 0;
+    },
+    {
+      message: "Minimal satu hari harus dipilih",
+      path: ["hariMinggu"],
+    }
+  )
+  .refine(
+    (data) => {
+      if (!data.berulang) return true;
+      return !data.berakhirPada || !data.jumlahKejadian;
+    },
+    {
+      message: "Pilih salah satu: berakhir pada tanggal atau jumlah kejadian",
+      path: ["berakhirPada"],
+    }
+  );
+
+export type AturanBerulangInput = z.infer<typeof skemaAturanBerulang>;
 
 // ========================
 // SCHEMA KATEGORI (LEGACY - gunakan kategori.ts)

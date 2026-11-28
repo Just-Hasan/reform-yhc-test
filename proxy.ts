@@ -1,41 +1,75 @@
+/**
+ * Proxy untuk autentikasi dan session management.
+ *
+ * Catatan:
+ * - /karir dikecualikan lewat matcher (proxy tidak berjalan sama sekali).
+ * - Opsi cookie memakai modul bersama agar sama dengan server client.
+ */
+
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-
-// Konstanta untuk durasi session (24 jam dalam detik)
-const SESSION_MAX_AGE = 86400; // 24 jam
+import type { User } from "@supabase/supabase-js";
+import { gabungOpsiCookie } from "./supabase/helper/opsi-cookie";
 
 /**
- * Konfigurasi cookie dengan expiry tetap 24 jam.
+ * Validasi environment variables.
  */
-function getCookieOptions() {
-  return {
-    maxAge: SESSION_MAX_AGE,
-    sameSite: "lax" as const,
-    path: "/",
-    secure: process.env.NODE_ENV === "production",
-    httpOnly: true,
-  };
+function validasiLingkungan(): void {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error(
+      "Missing NEXT_PUBLIC_SUPABASE_URL environment variable. " +
+        "Check your .env.local file."
+    );
+  }
+  if (!process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+    throw new Error(
+      "Missing NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY environment variable. " +
+        "Check your .env.local file."
+    );
+  }
+}
+
+// Rute yang dilindungi (perlu login)
+const RUTE_DILINDUNGI = [
+  "/beranda",
+  "/pekerjaan",
+  "/persetujuan",
+  "/profil",
+  "/pengguna",
+  "/pengaturan",
+  "/rekrutmen",
+  "/sesi-satu-satu",
+];
+
+// Rute yang hanya bisa diakses saat BELUM login
+const RUTE_PUBLIK = ["/login", "/register"];
+
+/**
+ * Redirect sambil membawa cookie hasil refresh token.
+ * Tanpa ini, cookie baru dari setAll hilang karena redirect
+ * membuat response baru.
+ */
+function redirectDenganCookie(url: URL, sumber: NextResponse) {
+  const res = NextResponse.redirect(url);
+  sumber.cookies.getAll().forEach((cookie) => res.cookies.set(cookie));
+  return res;
 }
 
 /**
- * Middleware untuk menangani autentikasi dan refresh sesi.
- *
- * Setiap request akan:
- * 1. Coba refresh sesi jika ada cookie sesi
- * 2. Menyegarkan cookie jika token di-refresh
- * 3. Melanjutkan request atau redirect ke login
- *
- * Session expiry: 24 jam (dari login terakhir, bukan refresh)
+ * Fungsi utama proxy.
  */
-
 export async function proxy(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
+  // 1. Validasi environment
+  try {
+    validasiLingkungan();
+  } catch (error) {
+    console.error("[Auth] Environment validation failed:", error);
+  }
 
-  const cookieOptions = getCookieOptions();
+  // 2. Inisialisasi response sebelum createServerClient
+  let supabaseResponse = NextResponse.next({ request });
 
-  // Buat klien Supabase dengan akses ke cookie
+  // 3. Buat Supabase client
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
@@ -45,72 +79,103 @@ export async function proxy(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
+          // Terapkan ke request agar Server Component pada request yang
+          // sama langsung membaca token baru
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value)
           );
-          supabaseResponse = NextResponse.next({
-            request,
-          });
-          // Set cookie dengan expiry 24 jam
+
+          supabaseResponse = NextResponse.next({ request });
+
+          // Terapkan ke response agar browser menerima cookie baru
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, {
-              ...options,
-              ...cookieOptions,
-            })
+            supabaseResponse.cookies.set(name, value, gabungOpsiCookie(options))
           );
+
+          // Cegah cookie di-cache oleh CDN/proxy
+          supabaseResponse.headers.set(
+            "Cache-Control",
+            "private, no-cache, no-store, must-revalidate, max-age=0"
+          );
+          supabaseResponse.headers.set("Expires", "0");
+          supabaseResponse.headers.set("Pragma", "no-cache");
         },
       },
     }
   );
 
-  // Ambil sesi saat ini
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // 4. Cek pengguna (sekaligus memicu refresh token bila perlu)
+  let user: User | null = null;
 
-  // Rute yang dilindungi (perlu login)
-  const ruteDilindungi = [
-    "/", "/beranda", "/pekerjaan", "/persetujuan",
-    "/profil", "/pengguna", "/pengaturan"
-  ];
-  const adalahRuteDilindungi = ruteDilindungi.some((rute) =>
-    request.nextUrl.pathname.startsWith(rute)
-  );
+  try {
+    const { data, error } = await supabase.auth.getUser();
 
-  // Rute yang hanya bisa diakses saat BELUM login
-  const rutePublik = ["/login", "/register"];
-  const adalahRutePublik = rutePublik.some((rute) =>
-    request.nextUrl.pathname.startsWith(rute)
-  );
+    if (!error) {
+      user = data.user;
+    } else if (error.name === "AuthSessionMissingError") {
+      // Pengunjung tanpa sesi: normal, tidak perlu dicatat
+    } else {
+      console.warn("[Auth] getUser error:", error.message);
 
-  // Jika akses ke rute publik saat sudah login, redirect ke home
-  if (user && adalahRutePublik) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/";
-    return NextResponse.redirect(url);
+      // Coba refresh manual bila terkait token
+      if (
+        error.message.includes("refresh_token") ||
+        error.message.includes("Invalid") ||
+        error.message.includes("expired")
+      ) {
+        const { error: refreshError } = await supabase.auth.refreshSession();
+        if (refreshError) {
+          console.error("[Auth] Refresh failed:", refreshError.message);
+        } else {
+          const { data: refreshed } = await supabase.auth.getUser();
+          user = refreshed.user;
+        }
+      }
+    }
+  } catch (error) {
+    console.error("[Auth] Unexpected error during auth check:", error);
   }
 
-  // Jika akses ke rute dilindungi tanpa login, redirect ke login
+  // 5. Tentukan tipe rute
+  const jalurSaatIni = request.nextUrl.pathname;
+  const adalahRuteDilindungi = RUTE_DILINDUNGI.some((rute) =>
+    jalurSaatIni.startsWith(rute)
+  );
+  const adalahRutePublik = RUTE_PUBLIK.some((rute) =>
+    jalurSaatIni.startsWith(rute)
+  );
+
+  // 6. Redirect
+  if (user && adalahRutePublik) {
+    // Sudah login tapi membuka halaman login/register
+    const url = request.nextUrl.clone();
+    url.pathname = "/pekerjaan";
+    return redirectDenganCookie(url, supabaseResponse);
+  }
+
   if (!user && adalahRuteDilindungi) {
+    // Belum login: arahkan ke login dengan return URL
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    return NextResponse.redirect(url);
+    url.search = "";
+    url.searchParams.set("redirect", jalurSaatIni);
+    return redirectDenganCookie(url, supabaseResponse);
   }
 
+  // 7. Lanjutkan dengan cookie yang sudah di-set
   return supabaseResponse;
 }
 
-// Konfigurasi matcher - exclude static files dan API routes
+/**
+ * Konfigurasi matcher.
+ *
+ * Dikecualikan:
+ * - /api/*, /_next/*, file statis (termasuk webmanifest)
+ * - /login, /register
+ * - /karir (halaman publik rekrutmen)
+ */
 export const config = {
   matcher: [
-    /*
-     * Cocokkan semua request route KECUALI:
-     * - /api/* (API routes)
-     * - /_next/* (Next.js internals)
-     * - /.*\..* (file dengan ekstensi seperti .ico, .png, dll)
-     * - /login (halaman login publik)
-     * - /register (halaman register publik)
-     */
-    "/((?!api|_next/static|_next/image|favicon.ico|login|register).*)",
+    "/((?!api|_next/static|_next/image|_next/fonts|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$|login|register|karir).*)",
   ],
 };

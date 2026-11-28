@@ -23,9 +23,10 @@ interface TahapListProps {
   tahap: TahapItem[];
   pekerjaanId: number;
   canEdit?: boolean;
+  seriId?: number | null;
 }
 
-export function TahapList({ tahap, pekerjaanId, canEdit = true }: TahapListProps) {
+export function TahapList({ tahap, pekerjaanId, canEdit = true, seriId }: TahapListProps) {
   // Hitung persentase
   const totalNonBatal = tahap.filter(t => t.status !== "dibatalkan").length;
   const tahapSelesai = tahap.filter(t => t.status === "selesai").length;
@@ -88,7 +89,7 @@ export function TahapList({ tahap, pekerjaanId, canEdit = true }: TahapListProps
                         {badge.label}
                       </Badge>
                       {canEdit && (
-                        <EditTahapDialog tahap={t} pekerjaanId={pekerjaanId} />
+                        <EditTahapDialog tahap={t} pekerjaanId={pekerjaanId} seriId={seriId} />
                       )}
                     </div>
                   </div>

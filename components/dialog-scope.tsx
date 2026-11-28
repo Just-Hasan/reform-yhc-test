@@ -1,7 +1,9 @@
 "use client";
 
 /**
- * Dialog untuk memilih scope edit/hapus kegiatan berulang
+
+* Dialog generik untuk memilih scope edit/hapus item berulang
+ * Dipakai oleh komponen kegiatan dan bisa dipakai untuk pekerjaan
  */
 
 import { Button } from "@/components/ui/button";
@@ -15,22 +17,51 @@ import {
 } from "@/components/ui/dialog";
 import { AlertTriangle } from "lucide-react";
 
-interface DialogScopeProps {
+export type ScopeOpsi = "hanya_ini" | "ini_dan_seterusnya" | "semua";
+
+export interface DialogScopeProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   nama: string;
-  isBerulang: boolean;
-  onScopeChange: (scope: "hanya_ini" | "ini_dan_seterusnya" | "semua") => void;
+  /** Deprecated: tidak dipakai lagi, dialog tetap tampil jika opsi tidak kosong */
+  isBerulang?: boolean;
+  /** Judul dialog, default "Item Berulang" */
+  judul?: string;
+  /** Opsi yang tampil. Default: semua tiga opsi */
+  opsi?: ScopeOpsi[];
+  /** Teks peringatan tambahan */
+  peringatan?: React.ReactNode;
+  onScopeChange: (scope: ScopeOpsi) => void;
 }
+
+const DEFAULT_OPSI: ScopeOpsi[] = ["hanya_ini", "ini_dan_seterusnya", "semua"];
+
+const DESKRIPSI_OPSI: Record<ScopeOpsi, { judul: string; deskripsi: string }> = {
+  hanya_ini: {
+    judul: "Hanya ini",
+    deskripsi: "Mengubah/menghapus hanya kejadian pada tanggal tertentu. Kejadian lain tetap ada.",
+  },
+  ini_dan_seterusnya: {
+    judul: "Ini dan seterusnya",
+    deskripsi: "Mengubah/menghapus kejadian ini dan semua kejadian di masa depan. Kejadian lampau tetap utuh.",
+  },
+  semua: {
+    judul: "Semua",
+    deskripsi: "Mengubah/menghapus semua kejadian termasuk yang sudah lewat.",
+  },
+};
 
 export function DialogScope({
   open,
   onOpenChange,
   nama,
-  isBerulang,
+  isBerulang: _isBerulang,
+  judul = "Item Berulang",
+  opsi = DEFAULT_OPSI,
+  peringatan,
   onScopeChange,
 }: DialogScopeProps) {
-  if (!isBerulang) {
+  if (opsi.length === 0) {
     return null;
   }
 
@@ -40,63 +71,45 @@ export function DialogScope({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <AlertTriangle className="size-5 text-amber-500" />
-            Kegiatan Berulang
+            {judul}
           </DialogTitle>
           <DialogDescription>
-            &quot;{nama}&quot; adalah kegiatan berulang. Pilih cakupan perubahan:
+            &quot;{nama}&quot; adalah item berulang. Pilih cakupan perubahan:
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3 py-4">
-          <Button
-            variant="outline"
-            className="w-full justify-start text-left h-auto py-3"
-            onClick={() => {
-              onScopeChange("hanya_ini");
-              onOpenChange(false);
-            }}
-          >
-            <div>
-              <p className="font-medium">Hanya kegiatan ini</p>
-              <p className="text-xs text-muted-foreground">
-                Mengubah/menghapus hanya kejadian pada tanggal tertentu. Kejdian lain tetap
-                ada.
-              </p>
+          {peringatan && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-800">
+              {peringatan}
             </div>
-          </Button>
+          )}
 
-          <Button
-            variant="outline"
-            className="w-full justify-start text-left h-auto py-3"
-            onClick={() => {
-              onScopeChange("ini_dan_seterusnya");
-              onOpenChange(false);
-            }}
-          >
-            <div>
-              <p className="font-medium">Kegiatan ini dan seterusnya</p>
-              <p className="text-xs text-muted-foreground">
-                Mengubah/menghapus kejadian ini dan semua kejadian di masa depan. Kejadian
-                lampau tetap utuh.
-              </p>
-            </div>
-          </Button>
+          {opsi.map((scope) => {
+            const { judul: judulOpsi, deskripsi } = DESKRIPSI_OPSI[scope];
+            const isSemua = scope === "semua";
 
-          <Button
-            variant="outline"
-            className="w-full justify-start text-left h-auto py-3 border-destructive text-destructive hover:bg-destructive/10"
-            onClick={() => {
-              onScopeChange("semua");
-              onOpenChange(false);
-            }}
-          >
-            <div>
-              <p className="font-medium">Semua kegiatan</p>
-              <p className="text-xs text-muted-foreground">
-                Mengubah/menghapus semua kejadian termasuk yang sudah lewat.
-              </p>
-            </div>
-          </Button>
+            return (
+              <Button
+                key={scope}
+                variant="outline"
+                className="w-full justify-start text-left h-auto py-3"
+                onClick={() => {
+                  onScopeChange(scope);
+                  onOpenChange(false);
+                }}
+              >
+                <div>
+                  <p className="font-medium">
+                    {judulOpsi}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {deskripsi}
+                  </p>
+                </div>
+              </Button>
+            );
+          })}
         </div>
 
         <DialogFooter>

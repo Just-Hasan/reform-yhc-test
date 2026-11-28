@@ -48,10 +48,7 @@ export function LoginForm({
 
     if (!hasil.berhasil) {
       setError(hasil.pesan);
-    } else {
-      router.push("/");
-      router.refresh();
-    }
+    } 
   }
 
   return (

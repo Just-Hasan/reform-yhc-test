@@ -5,7 +5,7 @@
  * Dengan dukungan kegiatan berulang
  */
 
-import { buatKlienServer } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import {
   skemaKegiatanInput,
@@ -17,7 +17,7 @@ import {
  * Cek apakah user punya izin HCM/super_admin
  */
 async function cekIzinHcm(): Promise<{ boleh: boolean; userId: string | null }> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
   const { data: userData } = await supabase.auth.getUser();
 
   if (!userData.user) {
@@ -54,7 +54,7 @@ export async function tambahKegiatan(input: unknown): Promise<HasilOperasi<{ id:
     };
   }
 
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
   const data = validasi.data;
 
   const { data: result, error } = await supabase
@@ -101,7 +101,7 @@ export async function updateKegiatan(
     return { berhasil: false, galat: "Anda tidak memiliki izin untuk mengubah data" };
   }
 
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Ambil data kegiatan saat ini
   const { data: kegiatan, error: fetchError } = await supabase
@@ -253,7 +253,7 @@ export async function hapusKegiatan(id: number, scope: ScopeEdit = "semua"): Pro
     return { berhasil: false, galat: "Anda tidak memiliki izin untuk menghapus data" };
   }
 
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Ambil data kegiatan saat ini
   const { data: kegiatan, error: fetchError } = await supabase
