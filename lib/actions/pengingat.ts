@@ -4,7 +4,7 @@
  * Server Actions untuk pengaturan pengingat ulang tahun
  */
 
-import { buatKlienServer } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import {
   skemaPengaturanInput,
@@ -21,7 +21,7 @@ export async function ambilPengaturan(): Promise<{
   jam_kirim: string;
   zona_waktu: string;
 } | null> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("pengaturan_pengingat")
@@ -44,7 +44,7 @@ export async function ambilPengaturan(): Promise<{
 export async function updatePengaturan(
   input: unknown
 ): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Cek apakah user punya izin
   const { data: userData } = await supabase.auth.getUser();
@@ -110,7 +110,7 @@ export async function ambilPengaturanPekerjaanHarian(): Promise<{
   aktif: boolean;
   menit_sebelum_pulang: number[];
 } | null> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("pengaturan_pengingat_pekerjaan")
@@ -136,7 +136,7 @@ export async function ambilPengaturanPekerjaanHarian(): Promise<{
 export async function updatePengaturanPekerjaanHarian(
   input: unknown
 ): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Cek apakah user punya izin
   const { data: userData } = await supabase.auth.getUser();

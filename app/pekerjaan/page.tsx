@@ -1,12 +1,26 @@
+/**
+ * Halaman Daftar Pekerjaan Re:Track
+ * OPTIMIZED untuk Next.js 16.3 Instant Navigations
+ *
+ * Teknik:
+ * 1. Parallel data fetching
+ * 2. Granular Suspense boundaries
+ * 3. Streaming content
+ */
+
 import { Suspense } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ambilDaftarPekerjaan } from "@/lib/supabase/queries/pekerjaan";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { LoadingPekerjaan } from "@/components/loading";
+import {
+  SkeletonPekerjaan,
+  HeaderPekerjaan,
+  FilterPekerjaan
+} from "@/components/suspense-pekerjaan";
 import { DaftarPekerjaan } from "@/components/daftar-pekerjaan";
 import AuthenticatedLayout from "@/components/templates/authenticated-layout";
-import type { FilterPekerjaan, UrutPekerjaan, JenisPekerjaan } from "@/lib/schemas/pekerjaan";
+import type { FilterPekerjaan as FilterType, UrutPekerjaan, JenisPekerjaan } from "@/lib/schemas/pekerjaan";
 
 interface HalamanPekerjaanProps {
   searchParams: Promise<{
@@ -17,6 +31,9 @@ interface HalamanPekerjaanProps {
   }>;
 }
 
+/**
+ * Parse dan validasi search params
+ */
 async function getFilters(searchParams: HalamanPekerjaanProps["searchParams"]) {
   const params = await searchParams;
   const jenis = params.jenis as JenisPekerjaan | undefined;
@@ -28,11 +45,20 @@ async function getFilters(searchParams: HalamanPekerjaanProps["searchParams"]) {
   };
 }
 
-export default async function HalamanPekerjaan({ searchParams }: HalamanPekerjaanProps) {
-  const profil = await ambilProfilSaya();
-  const filters = await getFilters(searchParams);
+/**
+ * Parallel data fetching untuk header
+ */
+async function getHeaderData() {
+  return Promise.all([
+    ambilProfilSaya(),
+  ]);
+}
 
-  const filterPekerjaan: FilterPekerjaan = {
+/**
+ * Parallel data fetching untuk konten utama
+ */
+async function getMainContent(filters: Awaited<ReturnType<typeof getFilters>>) {
+  const filterPekerjaan: FilterType = {
     pencarian: filters.pencarian,
     urut: filters.urut,
     halaman: filters.halaman,
@@ -40,36 +66,27 @@ export default async function HalamanPekerjaan({ searchParams }: HalamanPekerjaa
     jenis: filters.jenis,
   };
 
-  const { pekerjaan, total, halaman, ukuranHalaman, totalHalaman } = await ambilDaftarPekerjaan(filterPekerjaan);
+  return ambilDaftarPekerjaan(filterPekerjaan);
+}
+
+export default async function HalamanPekerjaan({ searchParams }: HalamanPekerjaanProps) {
+  // OPTIMIZED: Parallel fetch header dan filters
+  const [[profil], filters] = await Promise.all([
+    getHeaderData(),
+    getFilters(searchParams),
+  ]);
 
   return (
     <AuthenticatedLayout profil={profil}>
       <div className="p-6 space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold">Re:Track</h1>
-            <p className="text-sm text-muted-foreground">
-              Kelola pekerjaan Human Capital Anda
-            </p>
-          </div>
-          <Link href="/pekerjaan/baru">
-            <Button>
-              <span className="mr-2">+</span>
-              Pekerjaan Baru
-            </Button>
-          </Link>
-        </div>
+        {/* OPTIMIZED: Header dengan Suspense granular */}
+        <Suspense fallback={<HeaderPekerjaan.Skeleton />}>
+          <HeaderPekerjaan />
+        </Suspense>
 
-        <Suspense fallback={<LoadingPekerjaan />}>
-          <DaftarPekerjaan
-            pekerjaanAwal={{
-              pekerjaan,
-              total,
-              halaman,
-              ukuranHalaman,
-              totalHalaman,
-            }}
-            profilId={profil?.id ?? ""}
+        {/* OPTIMIZED: Filter dengan Suspense granular */}
+        <Suspense fallback={<FilterPekerjaan.Skeleton />}>
+          <FilterPekerjaan
             filterAwal={{
               pencarian: filters.pencarian,
               urut: filters.urut,
@@ -78,7 +95,53 @@ export default async function HalamanPekerjaan({ searchParams }: HalamanPekerjaa
             }}
           />
         </Suspense>
+
+        {/* OPTIMIZED: Daftar pekerjaan dengan Suspense granular */}
+        <Suspense fallback={<SkeletonPekerjaan />}>
+          <DaftarPekerjaanContent filters={filters} profil={profil} />
+        </Suspense>
       </div>
     </AuthenticatedLayout>
+  );
+}
+
+/**
+ * Komponen terpisah untuk daftar pekerjaan
+ * Bisa di-streaming secara independen
+ */
+async function DaftarPekerjaanContent({
+  filters,
+  profil,
+}: {
+  filters: Awaited<ReturnType<typeof getFilters>>;
+  profil: Awaited<ReturnType<typeof getHeaderData>>[0];
+}) {
+  const filterPekerjaan: FilterType = {
+    pencarian: filters.pencarian,
+    urut: filters.urut,
+    halaman: filters.halaman,
+    ukuranHalaman: 10,
+    jenis: filters.jenis,
+  };
+
+  const { pekerjaan, total, halaman, ukuranHalaman, totalHalaman } = await getMainContent(filters);
+
+  return (
+    <DaftarPekerjaan
+      pekerjaanAwal={{
+        pekerjaan,
+        total,
+        halaman,
+        ukuranHalaman,
+        totalHalaman,
+      }}
+      profilId={profil?.id ?? ""}
+      filterAwal={{
+        pencarian: filters.pencarian,
+        urut: filters.urut,
+        halaman: filters.halaman,
+        jenis: filters.jenis,
+      }}
+    />
   );
 }

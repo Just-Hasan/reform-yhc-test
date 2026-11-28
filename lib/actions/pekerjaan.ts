@@ -5,16 +5,15 @@
  * Semua hasil bertipe: { berhasil: true, data } | { berhasil: false, galat }
  */
 
-import { revalidatePath } from "next/cache";
-import { z } from "zod";
-import { buatKlienServer } from "@/lib/supabase/server";
+import { hitungKejadianBerikutnya, type AturanSeri } from "@/lib/pengulangan";
 import {
   skemaPekerjaan,
-  skemaUpdatePekerjaan,
-  skemaUpdateTahap,
-  skemaTahap,
+  skemaUpdatePekerjaan
 } from "@/lib/schemas/pekerjaan";
-import {  jadwalkanDeadlineReminder } from "./push-notification";
+import { createClient } from "@/lib/supabase/server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { jadwalkanDeadlineReminder } from "./push-notification";
 
 /**
  * Tipe hasil operasi
@@ -33,7 +32,7 @@ export type HasilOperasi<T = unknown> =
  * Untuk proyek/kolaborasi: beserta tahap
  */
 export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: number }>> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // Validasi input dengan Zod
   const hasilValidasi = skemaPekerjaan.safeParse(input);
@@ -84,7 +83,7 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
     tanggal: data.tanggal,
     privat: data.privat,
     pembuat_id: user.id,
-    penanggung_jawab_id: user.id, // Default ke pembuat
+    penanggung_jawab_id: user.id,
   };
 
   // Field tanggal selesai untuk proyek/kolaborasi
@@ -133,7 +132,6 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
     const { error: tahapError } = await supabase.from("tahap").insert(tahapData);
 
     if (tahapError) {
-      // Rollback: hapus pekerjaan yang sudah dibuat
       await supabase.from("pekerjaan").delete().eq("id", pekerjaan.id);
       return {
         berhasil: false,
@@ -165,11 +163,7 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
   // Revalidate halaman daftar pekerjaan
   revalidatePath("/pekerjaan");
 
-  // NOTE: Push notification job sudah dihandle oleh database trigger
-  // (trigger_push_notification_pekerjaan_baru) yang auto-insert ke push_notification_jobs
-  // saat pekerjaan proyek/kolaborasi dibuat
-
-  // Jadwalkan deadline reminder untuk proyek/kolaborasi dengan tanggal selesai
+  // Jadwalkan deadline reminder
   if ((data.jenis === "proyek" || data.jenis === "kolaborasi") && data.tanggalSelesai) {
     await jadwalkanDeadlineReminder({
       id: pekerjaan.id,
@@ -178,6 +172,33 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
       penanggung_jawab_id: user.id,
       pembuat_id: user.id,
     });
+  }
+
+  // Buat serial jika aturan pengulangan diisi
+  if (data.aturan) {
+    const { frekuensi, interval_ulang, hari_minggu, berakhir_pada, jumlah_kejadian } = data.aturan;
+    const aturan: AturanSeri = {
+      frekuensi,
+      interval_ulang,
+      hari_minggu: hari_minggu ?? undefined,
+      berakhir_pada: berakhir_pada ?? undefined,
+      jumlah_kejadian: jumlah_kejadian ?? undefined,
+    };
+
+    // Hitung tanggal berikutnya (dari tanggal pekerjaan)
+    const tanggalBerikutnya = hitungKejadianBerikutnya(aturan, data.tanggal, data.tanggal);
+
+    if (tanggalBerikutnya) {
+      const hasilSeri = await buatSeriDariPekerjaan(pekerjaan.id, aturan, tanggalBerikutnya);
+
+      if (!hasilSeri.berhasil) {
+        return {
+          berhasil: true,
+          data: { id: pekerjaan.id },
+          pesan: `Pekerjaan berhasil dibuat, tapi pengulangan gagal dibuat: ${hasilSeri.galat}`,
+        };
+      }
+    }
   }
 
   return {
@@ -191,16 +212,12 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
 // UPDATE
 // ========================
 
-/**
- * Update pekerjaan.
- */
 export async function updatePekerjaan(
   id: number,
   input: unknown
 ): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
-  // Validasi input
   const hasilValidasi = skemaUpdatePekerjaan.safeParse(input);
   if (!hasilValidasi.success) {
     return {
@@ -213,7 +230,6 @@ export async function updatePekerjaan(
 
   const data = hasilValidasi.data;
 
-  // Prepare data untuk update (camelCase -> snake_case)
   const updateData: Record<string, unknown> = {};
   if (data.nama !== undefined) updateData.nama = data.nama;
   if (data.keterangan !== undefined) updateData.keterangan = data.keterangan;
@@ -221,14 +237,10 @@ export async function updatePekerjaan(
   if (data.privat !== undefined) updateData.privat = data.privat;
   if (data.hasil !== undefined) updateData.hasil = data.hasil;
   if (data.alasan !== undefined) updateData.alasan = data.alasan;
-  if (data.tanggalHarapan !== undefined)
-    updateData.tanggal_harapan = data.tanggalHarapan;
-  if (data.statusPersetujuan !== undefined)
-    updateData.status_persetujuan = data.statusPersetujuan;
-  if (data.catatanPersetujuan !== undefined)
-    updateData.catatan_persetujuan = data.catatanPersetujuan;
-  if (data.pihakKolaborator !== undefined)
-    updateData.pihak_kolaborator = data.pihakKolaborator;
+  if (data.tanggalHarapan !== undefined) updateData.tanggal_harapan = data.tanggalHarapan;
+  if (data.statusPersetujuan !== undefined) updateData.status_persetujuan = data.statusPersetujuan;
+  if (data.catatanPersetujuan !== undefined) updateData.catatan_persetujuan = data.catatanPersetujuan;
+  if (data.pihakKolaborator !== undefined) updateData.pihak_kolaborator = data.pihakKolaborator;
   if (data.lingkup !== undefined) updateData.lingkup = data.lingkup;
 
   const { error } = await supabase
@@ -256,11 +268,8 @@ export async function updatePekerjaan(
 // DELETE (SOFT)
 // ========================
 
-/**
- * Hapus pekerjaan (soft delete).
- */
 export async function hapusPekerjaan(id: number): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { error } = await supabase
     .from("pekerjaan")
@@ -286,19 +295,14 @@ export async function hapusPekerjaan(id: number): Promise<HasilOperasi> {
 // HASIL PEKERJAAN HARIAN
 // ========================
 
-/**
- * Update hasil pekerjaan harian dengan alasan opsional.
- * Untuk hasil "tertunda" dan "dibatalkan", alasan wajib diisi.
- */
 export async function updateHasilPekerjaan(
   id: number,
   hasil: "belum_mulai" | "selesai" | "tertunda" | "dibatalkan",
   alasan?: string | null,
   tanggalHarapan?: string | null
 ): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
-  // Validasi: tertunda dan dibatalkan wajib ada alasan
   if ((hasil === "tertunda" || hasil === "dibatalkan") && !alasan) {
     return {
       berhasil: false,
@@ -306,7 +310,6 @@ export async function updateHasilPekerjaan(
     };
   }
 
-  // Validasi: tertunda wajib ada tanggal harapan
   if (hasil === "tertunda" && !tanggalHarapan) {
     return {
       berhasil: false,
@@ -316,7 +319,6 @@ export async function updateHasilPekerjaan(
 
   const updateData: Record<string, unknown> = { hasil };
 
-  // Clear alasan dan tanggal_harapan jika hasil bukan tertunda/dibatalkan
   if (hasil === "selesai" || hasil === "belum_mulai") {
     updateData.alasan = null;
     updateData.tanggal_harapan = null;
@@ -347,12 +349,230 @@ export async function updateHasilPekerjaan(
 }
 
 // ========================
-// PERSETUJUAN
+// PEKERJAAN BERULANG
 // ========================
 
 /**
- * Kirim pekerjaan untuk persetujuan HCM.
+ * Ambil data seri dari pekerjaan
  */
+export async function ambilSeriPekerjaan(pekerjaanId: number) {
+  const supabase = await createClient();
 
+  const { data: pekerjaan, error: pekerjaanError } = await supabase
+    .from("pekerjaan")
+    .select("seri_id")
+    .eq("id", pekerjaanId)
+    .single();
 
+  if (pekerjaanError || !pekerjaan?.seri_id) {
+    return null;
+  }
 
+  const { data: seri, error: seriError } = await supabase
+    .from("seri_pekerjaan")
+    .select("*")
+    .eq("id", pekerjaan.seri_id)
+    .single();
+
+  if (seriError) {
+    throw new Error(`Gagal mengambil seri: ${seriError.message}`);
+  }
+
+  return seri;
+}
+
+/**
+ * Buat seri dari pekerjaan
+ */
+async function buatSeriDariPekerjaan(
+  pekerjaanId: number,
+  aturan: AturanSeri,
+  tanggalBerikutnya: string
+): Promise<HasilOperasi<{ seriId: number }>> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase.rpc("buat_seri_dari_pekerjaan", {
+    p_pekerjaan_id: pekerjaanId,
+    p_frekuensi: aturan.frekuensi,
+    p_interval_ulang: aturan.interval_ulang,
+    p_hari_minggu: aturan.hari_minggu ?? null,
+    p_berakhir_pada: aturan.berakhir_pada ?? null,
+    p_jumlah_kejadian: aturan.jumlah_kejadian ?? null,
+    p_tanggal_berikutnya: tanggalBerikutnya,
+  });
+
+  if (error) {
+    return {
+      berhasil: false,
+      galat: `Gagal membuat seri: ${error.message}`,
+    };
+  }
+
+  return {
+    berhasil: true,
+    data: { seriId: data as number },
+  };
+}
+
+/**
+ * Jadikan pekerjaan yang sudah ada menjadi berulang
+ */
+export async function jadikanBerulang(
+  pekerjaanId: number,
+  aturan: AturanSeri,
+  tanggalBerikutnya: string
+): Promise<HasilOperasi<{ seriId: number }>> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase.rpc("buat_seri_dari_pekerjaan", {
+    p_pekerjaan_id: pekerjaanId,
+    p_frekuensi: aturan.frekuensi,
+    p_interval_ulang: aturan.interval_ulang,
+    p_hari_minggu: aturan.hari_minggu ?? null,
+    p_berakhir_pada: aturan.berakhir_pada ?? null,
+    p_jumlah_kejadian: aturan.jumlah_kejadian ?? null,
+    p_tanggal_berikutnya: tanggalBerikutnya,
+  });
+
+  if (error) {
+    if (error.message.includes("sudah")) {
+      return {
+        berhasil: false,
+        galat: "Pekerjaan ini sudah memiliki pengulangan",
+      };
+    }
+    return {
+      berhasil: false,
+      galat: `Gagal menjadikan berulang: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/pekerjaan");
+  revalidatePath(`/pekerjaan/${pekerjaanId}`);
+
+  return {
+    berhasil: true,
+    data: { seriId: data as number },
+  };
+}
+
+/**
+ * Ubah template seri (scope: ini dan seterusnya)
+ */
+export async function ubahTemplateSeri(
+  seriId: number,
+  templateTahap: { nama: string; urutan: number; selisih_mulai: number | null; selisih_tanggal: number | null }[],
+  selisihHariSelesai?: number | null
+): Promise<HasilOperasi> {
+  const supabase = await createClient();
+
+  const { error } = await supabase.rpc("ubah_template_seri", {
+    p_seri_id: seriId,
+    p_template_tahap: templateTahap.length > 0 ? templateTahap : null,
+    p_selisih_hari_selesai: selisihHariSelesai ?? null,
+  });
+
+  if (error) {
+    return {
+      berhasil: false,
+      galat: `Gagal mengubah template: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/pekerjaan");
+
+  return {
+    berhasil: true,
+    pesan: "Template berhasil diperbarui",
+  };
+}
+
+/**
+ * Ubah aturan seri
+ */
+export async function ubahAturanSeriFungsi(
+  seriId: number,
+  aturan: AturanSeri,
+  tanggalMulaiSeriBaru: string,
+  tanggalBerikutnya: string
+): Promise<HasilOperasi> {
+  const supabase = await createClient();
+
+  const { error } = await supabase.rpc("ubah_aturan_seri", {
+    p_seri_id: seriId,
+    p_frekuensi: aturan.frekuensi,
+    p_interval_ulang: aturan.interval_ulang,
+    p_hari_minggu: aturan.hari_minggu ?? null,
+    p_berakhir_pada: aturan.berakhir_pada ?? null,
+    p_jumlah_kejadian: aturan.jumlah_kejadian ?? null,
+    p_tanggal_mulai_seri_baru: tanggalMulaiSeriBaru,
+    p_tanggal_berikutnya: tanggalBerikutnya,
+  });
+
+  if (error) {
+    return {
+      berhasil: false,
+      galat: `Gagal mengubah aturan: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/pekerjaan");
+
+  return {
+    berhasil: true,
+    pesan: "Aturan pengulangan berhasil diperbarui",
+  };
+}
+
+/**
+ * Hentikan pengulangan
+ */
+export async function hentikanPengulangan(seriId: number): Promise<HasilOperasi> {
+  const supabase = await createClient();
+
+  const { error } = await supabase.rpc("hentikan_seri", {
+    p_seri_id: seriId,
+  });
+
+  if (error) {
+    return {
+      berhasil: false,
+      galat: `Gagal menghentikan pengulangan: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/pekerjaan");
+
+  return {
+    berhasil: true,
+    pesan: "Pengulangan berhasil dihentikan",
+  };
+}
+
+/**
+ * Cek apakah ini kejadian terbaru dari serinya
+ */
+export async function cekKejadianTerbaru(pekerjaanId: number): Promise<boolean> {
+  const supabase = await createClient();
+
+  const { data: pekerjaan, error: pekerjaanError } = await supabase
+    .from("pekerjaan")
+    .select("seri_id, tanggal_jadwal")
+    .eq("id", pekerjaanId)
+    .single();
+
+  if (pekerjaanError || !pekerjaan?.seri_id) {
+    return true;
+  }
+
+  const { data: maxTanggal } = await supabase
+    .from("pekerjaan")
+    .select("tanggal_jadwal")
+    .eq("seri_id", pekerjaan.seri_id)
+    .is("dihapus_di", null)
+    .order("tanggal_jadwal", { ascending: false })
+    .limit(1)
+    .single();
+
+  return maxTanggal?.tanggal_jadwal === pekerjaan.tanggal_jadwal;
+}

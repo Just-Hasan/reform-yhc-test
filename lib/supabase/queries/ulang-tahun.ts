@@ -3,14 +3,14 @@
  */
 
 import { cache } from "react";
-import { buatKlienServer } from "../server";
+import { createClient } from "../server";
 import type { UlangTahun, UlangTahunDisplay } from "@/lib/schemas/ulang-tahun";
 
 /**
  * Ambil daftar semua ulang tahun, diurutkan berdasarkan tanggal terdekat
  */
 export const ambilDaftarUlangTahun = cache(async (): Promise<UlangTahun[]> => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("ulang_tahun")
@@ -29,7 +29,7 @@ export const ambilDaftarUlangTahun = cache(async (): Promise<UlangTahun[]> => {
  */
 export const ambilUlangTahunMendatang = cache(
   async (hariKeDepan: number = 7): Promise<UlangTahun[]> => {
-    const supabase = await buatKlienServer();
+    const supabase = await createClient();
     const sekarang = new Date();
 
     // Hitung rentang tanggal untuk pencarian
@@ -62,7 +62,7 @@ export const ambilUlangTahunMendatang = cache(
  * Ambil satu data ulang tahun berdasarkan ID
  */
 export const ambilUlangTahun = cache(async (id: number): Promise<UlangTahun | null> => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("ulang_tahun")

@@ -58,7 +58,7 @@ export default async function HalamanPengingat() {
 
   return (
     <AuthenticatedLayout profil={profil}>
-      <div className="p-6 space-y-6 max-w-2xl">
+      <div className="p-6 space-y-6 mx-auto max-w-4xl">
         <div>
           <h1 className="text-2xl font-bold">Pengaturan Pengingat</h1>
           <p className="text-sm text-muted-foreground">

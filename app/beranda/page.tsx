@@ -1,136 +1,271 @@
 /**
- * Halaman Beranda - Ringkasan aktivitas HC
+ * Halaman Beranda - Ringkasan aktivitas Human Capital.
+ *
+ * Sederhana: kartu statistik, grafik tren (bisa ganti jenis grafik),
+ * komposisi jenis pekerjaan, pekerjaan terbaru, kegiatan mendatang,
+ * dan (untuk HCM) pelamar terbaru.
  */
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { ambilDaftarPekerjaan } from "@/lib/supabase/queries/pekerjaan";
-import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
+import Link from "next/link";
+import {
+  Activity,
+  ArrowRight,
+  ClipboardList,
+  CheckCircle2,
+  Plus,
+  Target,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+
+import { KartuStatistik } from "@/components/beranda/kartu-statistik";
+import { GrafikTrenPekerjaan } from "@/components/beranda/grafik-tren-pekerjaan";
+import { DaftarKegiatanMendatang } from "@/components/beranda/daftar-kegiatan-mendatang";
+import { KartuPelamar } from "@/components/beranda/kartu-pelamar";
+import { DaftarPekerjaanTerbaru } from "@/components/beranda/daftar-pekerjaan-terbaru";
+
 import AuthenticatedLayout from "@/components/templates/authenticated-layout";
-import { formatTanggalSingkat } from "@/lib/tanggal";
+
+import {
+  ambilDataTrenPekerjaan,
+  ambilPekerjaanTerbaru,
+  ambilRingkasanPekerjaan,
+} from "@/lib/supabase/queries/beranda";
+import { ambilDaftarLamaran } from "@/lib/supabase/queries/lamaran";
+import { ambilKegiatanMendatang } from "@/lib/supabase/queries/kegiatan";
+import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
+import { LABEL_JENIS_PEKERJAAN } from "@/lib/status";
+import { WARNA_CHART } from "@/lib/warna-chart";
+
+/**
+ * Tanggal hari ini dalam bahasa Indonesia (WITA).
+ */
+function tanggalHariIni(): string {
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Makassar",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date());
+}
 
 export default async function HalamanBeranda() {
-  const [{ pekerjaan }, profil] = await Promise.all([
-    ambilDaftarPekerjaan({
-      urut: "terbaru",
-      halaman: 1,
-      ukuranHalaman: 100,
-    }),
-    ambilProfilSaya(),
+  const profil = await ambilProfilSaya();
+  const hakRekrutmen =
+    profil?.peran === "super_admin" || profil?.peran === "hcm";
+
+  const [ringkasan, dataTren, pekerjaanTerbaru, kegiatan] = await Promise.all([
+    ambilRingkasanPekerjaan(),
+    ambilDataTrenPekerjaan(),
+    ambilPekerjaanTerbaru(3),
+    ambilKegiatanMendatang(),
   ]);
 
-  const totalPekerjaan = pekerjaan.length;
+  // Data pelamar hanya untuk HCM / Super Admin
+  const pelamarTerbaru = hakRekrutmen
+    ? (await ambilDaftarLamaran({ ukuranHalaman: 6 })).lamaran
+    : [];
 
-  // Statistik
-  const menunggu = pekerjaan.filter((p: { status_persetujuan: string }) => p.status_persetujuan === "menunggu_persetujuan").length;
-  const disetujui = pekerjaan.filter((p: { status_persetujuan: string }) => p.status_persetujuan === "disetujui").length;
-  const dikembalikan = pekerjaan.filter((p: { status_persetujuan: string }) => p.status_persetujuan === "dikembalikan").length;
-
-  // Pekerjaan terbaru
-  const terbaru = pekerjaan.slice(0, 5);
+  const komposisiJenis = [
+    {
+      key: "harian",
+      label: LABEL_JENIS_PEKERJAAN.harian,
+      jumlah: ringkasan.jenis.harian,
+      warna: WARNA_CHART.sky.light,
+    },
+    {
+      key: "proyek",
+      label: LABEL_JENIS_PEKERJAAN.proyek,
+      jumlah: ringkasan.jenis.proyek,
+      warna: WARNA_CHART.indigo.light,
+    },
+    {
+      key: "kolaborasi",
+      label: LABEL_JENIS_PEKERJAAN.kolaborasi,
+      jumlah: ringkasan.jenis.kolaborasi,
+      warna: WARNA_CHART.teal.light,
+    },
+  ];
 
   return (
     <AuthenticatedLayout profil={profil}>
-      <div className="p-6 space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold">Beranda</h1>
-          <p className="text-muted-foreground">Ringkasan aktivitas Re:Track</p>
+      <div className="space-y-6">
+        {/* Judul */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold">Beranda</h1>
+            <p className="text-sm text-muted-foreground">{tanggalHariIni()}</p>
+          </div>
+          <Button render={<Link href="/pekerjaan/baru" />}>
+            <Plus />
+            Pekerjaan Baru
+          </Button>
         </div>
 
         {/* Statistik */}
-        <div className="grid gap-4 md:grid-cols-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Total Pekerjaan</CardDescription>
-              <CardTitle className="text-4xl">{totalPekerjaan}</CardTitle>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KartuStatistik
+            label="Total Pekerjaan"
+            nilai={ringkasan.total}
+            keterangan={`${ringkasan.bulanIni} dibuat bulan ini`}
+            ikon={ClipboardList}
+            warna={WARNA_CHART.indigo.light}
+            tautan="/pekerjaan"
+          />
+          <KartuStatistik
+            label="Pekerjaan Aktif"
+            nilai={ringkasan.aktif}
+            keterangan="Masih berjalan"
+            ikon={Activity}
+            warna={WARNA_CHART.teal.light}
+            tautan="/pekerjaan"
+          />
+          <KartuStatistik
+            label="Sudah Selesai"
+            nilai={ringkasan.selesai}
+            keterangan="Pekerjaan beres"
+            ikon={CheckCircle2}
+            warna={WARNA_CHART.emerald.light}
+            tautan="/pekerjaan"
+          />
+          <KartuStatistik
+            label="Rata-rata Penyelesaian"
+            nilai={`${ringkasan.rataPersentase}%`}
+            keterangan="Dari seluruh pekerjaan"
+            ikon={Target}
+            warna={WARNA_CHART.amber.light}
+          />
+        </div>
+
+        {/* Grafik tren + komposisi jenis */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle>Tren Pekerjaan</CardTitle>
+              <CardDescription>
+                Pekerjaan baru dan selesai pada periode terpilih
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="text-xs text-muted-foreground">
-                Semua pekerjaan HC
-              </p>
+              <GrafikTrenPekerjaan pekerjaan={dataTren} />
             </CardContent>
           </Card>
 
           <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Menunggu Persetujuan</CardDescription>
-              <CardTitle className="text-4xl">{menunggu}</CardTitle>
+            <CardHeader>
+              <CardTitle>Jenis Pekerjaan</CardTitle>
+              <CardDescription>Komposisi pekerjaan yang tercatat</CardDescription>
             </CardHeader>
-            <CardContent>
-              <p className="text-xs text-muted-foreground">
-                Perlu approval HCM
-              </p>
-            </CardContent>
-          </Card>
+            <CardContent className="space-y-4">
+              {komposisiJenis.map((item) => {
+                const persen =
+                  ringkasan.total > 0
+                    ? Math.round((item.jumlah / ringkasan.total) * 100)
+                    : 0;
 
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Disetujui</CardDescription>
-              <CardTitle className="text-4xl">{disetujui}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-xs text-muted-foreground">
-                Pekerjaan yang sudah disahkan
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Dikembalikan</CardDescription>
-              <CardTitle className="text-4xl">{dikembalikan}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-xs text-muted-foreground">
-                Perlu revisi
-              </p>
+                return (
+                  <div key={item.key} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="text-muted-foreground">{item.label}</span>
+                      <span className="font-medium tabular-nums">
+                        {item.jumlah}
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          ({persen}%)
+                        </span>
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${persen}%`,
+                          backgroundColor: item.warna,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </CardContent>
           </Card>
         </div>
 
-        {/* Pekerjaan Terbaru */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Pekerjaan Terbaru</CardTitle>
-            <CardDescription>Daftar pekerjaan terbaru Anda</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {terbaru.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-4 text-center">
-                Belum ada pekerjaan
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {terbaru.map((p: { id: number; nama: string; jenis: string; status_persetujuan: string; tanggal: string; privat: boolean }) => (
-                  <div key={p.id} className="flex items-center justify-between">
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium">{p.nama}</p>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>{p.jenis}</span>
-                        <span>•</span>
-                        <span>{formatTanggalSingkat(p.tanggal)}</span>
-                        {p.privat && <Badge variant="outline" className="text-xs">Privat</Badge>}
-                      </div>
-                    </div>
-                    <Badge
-                      variant={
-                        p.status_persetujuan === "disetujui"
-                          ? "default"
-                          : p.status_persetujuan === "ditulis"
-                          ? "secondary"
-                          : p.status_persetujuan === "menunggu_persetujuan"
-                          ? "outline"
-                          : "destructive"
-                      }
-                    >
-                      {p.status_persetujuan}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        {/* Pekerjaan terbaru + kegiatan */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader>
+              <CardTitle>Pekerjaan Terbaru</CardTitle>
+              <CardDescription>3 pekerjaan terakhir</CardDescription>
+              <CardAction>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  render={<Link href="/pekerjaan" />}
+                >
+                  Semua
+                  <ArrowRight />
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              <DaftarPekerjaanTerbaru pekerjaan={pekerjaanTerbaru} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Kegiatan Mendatang</CardTitle>
+              <CardDescription>Agenda HC berikutnya</CardDescription>
+              <CardAction>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  render={<Link href="/kegiatan" />}
+                >
+                  Semua
+                  <ArrowRight />
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              <DaftarKegiatanMendatang kegiatan={kegiatan} />
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Pelamar (khusus HCM / Super Admin) */}
+        {hakRekrutmen && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Pelamar Terbaru</CardTitle>
+              <CardDescription>
+                Lamaran yang baru masuk dari halaman Karir
+              </CardDescription>
+              <CardAction>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  render={<Link href="/rekrutmen/pelamar" />}
+                >
+                  Semua
+                  <ArrowRight />
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              <KartuPelamar pelamar={pelamarTerbaru} />
+            </CardContent>
+          </Card>
+        )}
       </div>
     </AuthenticatedLayout>
   );
