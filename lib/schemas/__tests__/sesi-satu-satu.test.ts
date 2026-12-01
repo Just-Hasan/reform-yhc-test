@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from "vitest";
 
-import { skemaLangkah4 } from "@/lib/schemas/sesi-satu-satu";
+import { skemaLangkah4, skemaLangkah5 } from "@/lib/schemas/sesi-satu-satu";
 import { LEVEL_MASUKAN } from "@/lib/sesi-satu-satu";
 
 /** Bentuk payload yang dikirim `step-percakapan.tsx`. */
@@ -56,5 +56,54 @@ describe("skemaLangkah4", () => {
     expect(hasil.data.masukan_atasan_perbaiki).toBe(
       "Balasan umpan balik masih terlambat"
     );
+  });
+});
+
+describe("skemaLangkah5", () => {
+  const dasarIsu = {
+    klaster: "K3" as const,
+    sub_isu: "K3.2" as const,
+    urgensi: "U2" as const,
+    jalur: "Sistemik" as const,
+    izin_eskalasi: "Tidak relevan" as const,
+    konfirmasi_k8_2: false,
+  };
+
+  it("menerima inti keluhan kosong, spasi saja, null, atau tidak dikirim", () => {
+    for (const ringkasan of ["", "   ", null, undefined]) {
+      const hasil = skemaLangkah5.safeParse({
+        ada_isu: true,
+        isu: [{ ...dasarIsu, ringkasan }],
+        isu_menyangkut_atasan: false,
+      });
+
+      expect(hasil.success).toBe(true);
+      if (hasil.success) {
+        expect(hasil.data.isu[0]?.ringkasan).toBeNull();
+      }
+    }
+  });
+
+  it("memangkas spasi di inti keluhan jika diisi", () => {
+    const hasil = skemaLangkah5.safeParse({
+      ada_isu: true,
+      isu: [{ ...dasarIsu, ringkasan: "  Beban kerja menumpuk  " }],
+      isu_menyangkut_atasan: false,
+    });
+
+    expect(hasil.success).toBe(true);
+    if (hasil.success) {
+      expect(hasil.data.isu[0]?.ringkasan).toBe("Beban kerja menumpuk");
+    }
+  });
+
+  it("menolak inti keluhan lebih dari 300 karakter", () => {
+    const hasil = skemaLangkah5.safeParse({
+      ada_isu: true,
+      isu: [{ ...dasarIsu, ringkasan: "a".repeat(301) }],
+      isu_menyangkut_atasan: false,
+    });
+
+    expect(hasil.success).toBe(false);
   });
 });

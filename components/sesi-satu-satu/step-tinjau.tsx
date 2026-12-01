@@ -72,7 +72,8 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
             <ul className="list-disc pl-5">
               {isuU1.map((item) => (
                 <li key={item.id}>
-                  {item.sub_isu} · {labelSubIsu(item.sub_isu)} — {item.ringkasan}
+                  {item.sub_isu} · {labelSubIsu(item.sub_isu)}
+                  {item.ringkasan ? ` — ${item.ringkasan}` : ""}
                 </li>
               ))}
             </ul>
@@ -175,7 +176,9 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
                       {KLASTER_ISU.find((k) => k.code === item.klaster)?.name ??
                         item.klaster}
                     </p>
-                    <p className="mt-1">{item.ringkasan}</p>
+                    {item.ringkasan && (
+                      <p className="mt-1">{item.ringkasan}</p>
+                    )}
                     <p className="mt-1 text-muted-foreground">
                       Urgensi {item.urgensi} · Jalur {item.jalur} · Izin
                       eskalasi {item.izin_eskalasi}

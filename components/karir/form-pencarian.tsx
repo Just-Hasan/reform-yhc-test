@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Search, X } from "lucide-react";
+import { Loader2, Search, X } from "lucide-react";
 
 interface FormPencarianProps {
   jenisList: string[];
@@ -35,12 +35,20 @@ export function FormPencarian({
   const [isPending, startTransition] = useTransition();
 
   const [pencarian, setPencarian] = useState(searchParams.get("q") ?? "");
-  const [jenis, setJenis] = useState(searchParams.get("jenis") ?? "");
-  const [model, setModel] = useState(searchParams.get("model") ?? "");
+  const [jenis, setJenis] = useState<string | null>(
+    searchParams.get("jenis") || null
+  );
+  const [model, setModel] = useState<string | null>(
+    searchParams.get("model") || null
+  );
 
-  function handleSearch() {
+  const itemJenis = jenisList.map((j) => ({ value: j, label: labelJenis[j] ?? j }));
+  const itemModel = modelList.map((m) => ({ value: m, label: labelModel[m] ?? m }));
+
+  function handleSearch(e?: React.FormEvent) {
+    e?.preventDefault();
     const params = new URLSearchParams();
-    if (pencarian) params.set("q", pencarian);
+    if (pencarian.trim()) params.set("q", pencarian.trim());
     if (jenis) params.set("jenis", jenis);
     if (model) params.set("model", model);
 
@@ -51,71 +59,103 @@ export function FormPencarian({
 
   function handleClear() {
     setPencarian("");
-    setJenis("");
-    setModel("");
+    setJenis(null);
+    setModel(null);
     startTransition(() => {
       router.push("/karir");
     });
   }
 
-  const hasFilters = pencarian || jenis || model;
+  const hasFilters = Boolean(pencarian || jenis || model);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-3">
-        {/* Input Pencarian */}
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="Cari posisi..."
-            value={pencarian}
-            onChange={(e) => setPencarian(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-            className="pl-10"
-          />
-        </div>
+    <form
+      role="search"
+      onSubmit={handleSearch}
+      className="flex flex-col gap-2 lg:flex-row"
+    >
+      <div className="relative flex-1">
+        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          aria-label="Cari posisi"
+          placeholder="Cari posisi, misalnya Guru Matematika"
+          value={pencarian}
+          onChange={(e) => setPencarian(e.target.value)}
+          className="h-11 rounded-xl pl-10 text-base md:text-sm"
+        />
+      </div>
 
-        {/* Filter Jenis Kontrak */}
-        <Select value={jenis} onValueChange={(v) => setJenis(v ?? "")}>
-          <SelectTrigger className="w-full sm:w-40">
-            <SelectValue placeholder="Jenis Kontrak" />
+      <div className="grid grid-cols-2 gap-2 lg:flex">
+        <Select
+          items={itemJenis}
+          value={jenis}
+          onValueChange={(v) => setJenis((v as string | null) ?? null)}
+        >
+          <SelectTrigger
+            aria-label="Jenis kontrak"
+            className="h-11! w-full rounded-xl lg:w-44"
+          >
+            <SelectValue placeholder="Semua kontrak" />
           </SelectTrigger>
           <SelectContent>
-            {jenisList.map((j) => (
-              <SelectItem key={j} value={j}>
-                {labelJenis[j] ?? j}
+            {itemJenis.map((j) => (
+              <SelectItem key={j.value} value={j.value}>
+                {j.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
 
-        {/* Filter Model Kerja */}
-        <Select value={model} onValueChange={(v) => setModel(v ?? "")}>
-          <SelectTrigger className="w-full sm:w-40">
-            <SelectValue placeholder="Model Kerja" />
+        <Select
+          items={itemModel}
+          value={model}
+          onValueChange={(v) => setModel((v as string | null) ?? null)}
+        >
+          <SelectTrigger
+            aria-label="Model kerja"
+            className="h-11! w-full rounded-xl lg:w-44"
+          >
+            <SelectValue placeholder="Semua model kerja" />
           </SelectTrigger>
           <SelectContent>
-            {modelList.map((m) => (
-              <SelectItem key={m} value={m}>
-                {labelModel[m] ?? m}
+            {itemModel.map((m) => (
+              <SelectItem key={m.value} value={m.value}>
+                {m.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+      </div>
 
-        {/* Tombol Cari */}
-        <Button onClick={handleSearch} disabled={isPending}>
-          {isPending ? "Mencari..." : "Cari"}
+      <div className="flex gap-2">
+        <Button
+          type="submit"
+          disabled={isPending}
+          className="h-11 flex-1 rounded-xl px-6 text-sm lg:flex-none"
+        >
+          {isPending ? (
+            <Loader2 className="animate-spin" />
+          ) : (
+            <Search />
+          )}
+          Cari
         </Button>
 
-        {/* Tombol Clear */}
         {hasFilters && (
-          <Button variant="ghost" onClick={handleClear} disabled={isPending}>
-            <X className="w-4 h-4" />
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={handleClear}
+            disabled={isPending}
+            aria-label="Hapus pencarian dan filter"
+            className="h-11 rounded-xl px-3"
+          >
+            <X />
+            <span className="lg:sr-only">Hapus</span>
           </Button>
         )}
       </div>
-    </div>
+    </form>
   );
 }

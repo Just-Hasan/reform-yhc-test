@@ -1,24 +1,19 @@
 import { Metadata } from "next";
 import { LoginForm } from "@/components/organisms/forms/login-form";
+import { LayoutAutentikasi } from "@/components/templates/layout-autentikasi";
 
 export const metadata: Metadata = {
-  title: "Masuk - REFORM",
-  description: "Masuk ke akun REFORM Anda",
+  title: "Masuk – Re:Form",
+  description: "Masuk ke akun Re:Form Anda",
 };
 
 export default function LoginPage() {
   return (
-    <div className="min-h-svh flex items-center justify-center p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <h1 className="text-2xl font-bold tracking-tight">REFORM</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Sistem Pelacakan HC
-          </p>
-        </div>
-
-        <LoginForm />
-      </div>
-    </div>
+    <LayoutAutentikasi
+      judul="Selamat datang kembali"
+      deskripsi="Masuk dengan email dan password akun Re:Form Anda."
+    >
+      <LoginForm />
+    </LayoutAutentikasi>
   );
 }

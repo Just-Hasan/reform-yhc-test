@@ -462,7 +462,7 @@ export interface SesiIsuRow {
   urgensi: string;
   jalur: string;
   izin_eskalasi: string;
-  ringkasan: string;
+  ringkasan: string | null;
   status_tindak_lanjut: string;
   penanggung_jawab: string | null;
   tenggat: string | null;
