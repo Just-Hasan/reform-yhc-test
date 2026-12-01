@@ -144,4 +144,13 @@ describe("formatIsuEkspor", () => {
       "K3.2/U2 — beban menumpuk | K8.2/U1 — perlakuan tidak pantas"
     );
   });
+
+  it("tetap memformat isu bila ringkasan kosong atau null", () => {
+    const teks = formatIsuEkspor([
+      { sub_isu: "K3.2", urgensi: "U2", ringkasan: null },
+      { sub_isu: "K4.1", urgensi: "U3", ringkasan: "   " },
+    ]);
+
+    expect(teks).toBe("K3.2/U2 | K4.1/U3");
+  });
 });

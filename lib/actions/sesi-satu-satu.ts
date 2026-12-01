@@ -877,9 +877,9 @@ export async function saveSessionStep(
     const kunciIsu = (row: {
       klaster: string;
       sub_isu: string;
-      ringkasan: string;
+      ringkasan: string | null;
     }) =>
-      `${row.klaster}|${row.sub_isu}|${row.ringkasan.trim().toLowerCase()}`;
+      `${row.klaster}|${row.sub_isu}|${(row.ringkasan ?? "").trim().toLowerCase()}`;
 
     const terpakai = new Set<number>();
     const untukUpdate: { id: number; isu: (typeof data.isu)[number] }[] = [];
@@ -930,7 +930,7 @@ export async function saveSessionStep(
           urgensi: isu.urgensi,
           jalur: isu.jalur,
           izin_eskalasi: isu.izin_eskalasi,
-          ringkasan: isu.ringkasan.trim(),
+          ringkasan: isu.ringkasan,
         })
         .eq("id", idIsu);
 
@@ -948,7 +948,7 @@ export async function saveSessionStep(
         urgensi: isu.urgensi,
         jalur: isu.jalur,
         izin_eskalasi: isu.izin_eskalasi,
-        ringkasan: isu.ringkasan.trim(),
+        ringkasan: isu.ringkasan,
       }));
 
       const { error } = await supabase.from("sesi_isu").insert(baris);

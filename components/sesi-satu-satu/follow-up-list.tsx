@@ -49,7 +49,7 @@ export type IsuTindakLanjut = {
   urgensi: string;
   jalur: string;
   izin_eskalasi: string;
-  ringkasan: string;
+  ringkasan: string | null;
   status_tindak_lanjut: string;
   penanggung_jawab: string | null;
   tenggat: string | null;
@@ -203,7 +203,9 @@ export function FollowUpList({
                       </span>
                     )}
                   </p>
-                  <p className="text-sm text-muted-foreground">{item.ringkasan}</p>
+                  {item.ringkasan && (
+                    <p className="text-sm text-muted-foreground">{item.ringkasan}</p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     {item.kode_sesi} · {item.tanggal_sesi} · Jalur {item.jalur} ·
                     Izin eskalasi {item.izin_eskalasi}

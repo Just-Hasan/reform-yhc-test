@@ -1,34 +1,36 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
   Field,
   FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputKataSandi } from "@/components/organisms/forms/input-kata-sandi";
 import { register } from "@/lib/supabase/autentikasi";
 
-function TombolSubmit() {
+const KELAS_INPUT = "h-11 rounded-xl px-3.5 text-base md:text-sm";
+
+function TombolSubmit({ nonaktif }: { nonaktif?: boolean }) {
   const { pending } = useFormStatus();
 
   return (
-    <Button type="submit" className="w-full" disabled={pending}>
-      {pending ? "Memproses..." : "Daftar"}
+    <Button
+      type="submit"
+      className="h-11 w-full rounded-xl text-sm font-semibold"
+      disabled={pending || nonaktif}
+    >
+      {pending && <Loader2 className="animate-spin" />}
+      {pending ? "Memproses…" : "Buat akun"}
     </Button>
   );
 }
@@ -40,15 +42,6 @@ export function RegisterForm({
   const [error, setError] = useState<string | null>(null);
   const [sukses, setSukses] = useState<string | null>(null);
   const router = useRouter();
-  const suksesRef = useRef<string | null>(null);
-
-  // Handle navigation after success
-  useEffect(() => {
-    if (suksesRef.current && !sukses) {
-      // Reset ref
-      suksesRef.current = null;
-    }
-  }, [sukses]);
 
   async function handleSubmit(formData: FormData) {
     const nama = formData.get("nama") as string;
@@ -72,11 +65,9 @@ export function RegisterForm({
     if (!hasil.berhasil) {
       setError(hasil.pesan);
       setSukses(null);
-      suksesRef.current = null;
     } else {
       setSukses(hasil.pesan ?? "Akun berhasil dibuat!");
       setError(null);
-      suksesRef.current = hasil.pesan ?? "Akun berhasil dibuat!";
       // Redirect ke login setelah beberapa detik
       setTimeout(() => {
         router.push("/login");
@@ -87,85 +78,98 @@ export function RegisterForm({
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
-      <Card>
-        <CardHeader>
-          <CardTitle>Daftar Akun Baru</CardTitle>
-          <CardDescription>
-            Masukkan informasi Anda untuk membuat akun
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form action={handleSubmit}>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="nama">Nama Lengkap</FieldLabel>
-                <Input
-                  id="nama"
-                  name="nama"
-                  type="text"
-                  placeholder="Masukkan nama lengkap"
-                  required
-                  autoComplete="name"
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="email">Email</FieldLabel>
-                <Input
-                  id="email"
-                  name="email"
-                  type="email"
-                  placeholder="nama@email.com"
-                  required
-                  autoComplete="email"
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="password">Password</FieldLabel>
-                <Input
-                  id="password"
-                  name="password"
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="konfirmasi-password">
-                  Konfirmasi Password
-                </FieldLabel>
-                <Input
-                  id="konfirmasi-password"
-                  name="konfirmasi-password"
-                  type="password"
-                  required
-                  autoComplete="new-password"
-                />
-              </Field>
+      <form action={handleSubmit}>
+        <FieldGroup className="gap-5">
+          <Field>
+            <FieldLabel htmlFor="nama">Nama lengkap</FieldLabel>
+            <Input
+              id="nama"
+              name="nama"
+              type="text"
+              placeholder="Nama sesuai data kepegawaian"
+              required
+              autoComplete="name"
+              className={KELAS_INPUT}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="email">Email</FieldLabel>
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              placeholder="nama@email.com"
+              required
+              autoComplete="email"
+              className={KELAS_INPUT}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="password">Password</FieldLabel>
+            <InputKataSandi
+              id="password"
+              name="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+              aria-describedby="password-bantuan"
+              className={KELAS_INPUT}
+            />
+            <FieldDescription id="password-bantuan">
+              Minimal 6 karakter.
+            </FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="konfirmasi-password">
+              Konfirmasi password
+            </FieldLabel>
+            <InputKataSandi
+              id="konfirmasi-password"
+              name="konfirmasi-password"
+              required
+              autoComplete="new-password"
+              className={KELAS_INPUT}
+            />
+          </Field>
 
-              {error && (
-                <Field>
-                  <FieldError>{error}</FieldError>
-                </Field>
-              )}
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl bg-destructive/10 px-3.5 py-3 text-sm text-destructive"
+            >
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              {error}
+            </div>
+          )}
 
-              {sukses && (
-                <Field>
-                  <FieldDescription className="text-green-600">
-                    {sukses}
-                  </FieldDescription>
-                </Field>
-              )}
+          {sukses && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl bg-secondary/25 px-3.5 py-3 text-sm text-secondary-foreground"
+            >
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+              <span>
+                {sukses}
+                <span className="block text-secondary-foreground/70">
+                  Mengalihkan ke halaman masuk…
+                </span>
+              </span>
+            </div>
+          )}
 
-              <Field>
-                <TombolSubmit />
-                <FieldDescription className="text-center">
-                  Sudah punya akun? <a href="/login">Masuk</a>
-                </FieldDescription>
-              </Field>
-            </FieldGroup>
-          </form>
-        </CardContent>
-      </Card>
+          <TombolSubmit nonaktif={!!sukses} />
+        </FieldGroup>
+      </form>
+
+      <p className="text-center text-sm text-muted-foreground">
+        Sudah punya akun?{" "}
+        <Link
+          href="/login"
+          className="font-medium text-foreground underline decoration-secondary decoration-2 underline-offset-4 hover:decoration-foreground"
+        >
+          Masuk
+        </Link>
+      </p>
     </div>
   );
 }

@@ -5,6 +5,9 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { CheckCircle2, FileText, Loader2, Upload } from "lucide-react";
+import { NAMA_ORGANISASI } from "@/lib/label-karir";
+import { cn } from "@/lib/utils";
 import { applyToJob } from "@/lib/actions/lamaran";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -39,6 +42,7 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
   const [success, setSuccess] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [isWidgetReady, setIsWidgetReady] = useState(!SITE_KEY);
+  const [namaBerkas, setNamaBerkas] = useState("");
 
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
@@ -137,20 +141,26 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
 
   if (success) {
     return (
-      <div className="rounded-lg border border-green-200 bg-green-50 p-6 dark:border-green-900 dark:bg-green-950/40">
-        <h3 className="mb-2 text-lg font-semibold text-green-800 dark:text-green-300">
-          Lamaran Terkirim!
-        </h3>
-        <p className="text-green-700 dark:text-green-400">
-          Lamaran Anda sudah kami terima. Silakan cek email Anda untuk
-          konfirmasi.
+      <div
+        role="status"
+        className="flex flex-col items-center rounded-xl bg-muted/60 px-6 py-10 text-center"
+      >
+        <span className="flex size-12 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
+          <CheckCircle2 className="size-6" />
+        </span>
+        <h3 className="mt-4 text-lg font-semibold">Lamaran terkirim</h3>
+        <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
+          Terima kasih. Lamaran Anda sudah kami terima. Silakan cek email Anda
+          untuk konfirmasi.
         </p>
       </div>
     );
   }
 
+  const kelasInput = "h-11 rounded-xl px-3.5 text-base md:text-sm";
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} className="space-y-5">
       {/* Honeypot: tidak terlihat dan tidak bisa difokus oleh pengguna */}
       <input
         type="text"
@@ -161,103 +171,130 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
         className="absolute -left-[9999px] h-0 w-0 opacity-0"
       />
 
+      <div className="grid gap-5 sm:grid-cols-2">
+        {/* Nama Lengkap */}
+        <Kolom id="nama" label="Nama lengkap" galat={errors.nama} className="sm:col-span-2">
+          <Input
+            id="nama"
+            name="nama"
+            type="text"
+            placeholder="Sesuai KTP"
+            autoComplete="name"
+            required
+            aria-invalid={!!errors.nama}
+            aria-describedby={errors.nama ? "nama-galat" : undefined}
+            className={kelasInput}
+          />
+        </Kolom>
+
+        {/* Email */}
+        <Kolom id="email" label="Email" galat={errors.email}>
+          <Input
+            id="email"
+            name="email"
+            type="email"
+            placeholder="nama@email.com"
+            autoComplete="email"
+            required
+            aria-invalid={!!errors.email}
+            aria-describedby={errors.email ? "email-galat" : undefined}
+            className={kelasInput}
+          />
+        </Kolom>
+
+        {/* Nomor Telepon */}
+        <Kolom id="telepon" label="Nomor telepon / WhatsApp" galat={errors.telepon}>
+          <Input
+            id="telepon"
+            name="telepon"
+            type="tel"
+            inputMode="tel"
+            placeholder="08xxxxxxxxxx"
+            autoComplete="tel"
+            required
+            aria-invalid={!!errors.telepon}
+            aria-describedby={errors.telepon ? "telepon-galat" : undefined}
+            className={kelasInput}
+          />
+        </Kolom>
+      </div>
+
+      {/* Upload CV */}
+      <Kolom id="cv" label="Curriculum Vitae (CV)" galat={errors.cv}>
+        <label
+          htmlFor="cv"
+          className={cn(
+            "flex cursor-pointer items-center gap-4 rounded-xl border border-dashed p-4 transition-colors hover:border-primary/40 hover:bg-muted/50 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
+            namaBerkas && "border-solid bg-muted/40",
+            errors.cv && "border-destructive"
+          )}
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            {namaBerkas ? <FileText className="size-5" /> : <Upload className="size-5" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">
+              {namaBerkas || "Pilih berkas CV"}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              {namaBerkas ? "Klik untuk mengganti berkas" : "Format PDF, maksimal 4 MB"}
+            </span>
+          </span>
+          <input
+            id="cv"
+            name="cv"
+            type="file"
+            accept=".pdf,application/pdf"
+            required
+            aria-invalid={!!errors.cv}
+            aria-describedby={errors.cv ? "cv-galat" : undefined}
+            onChange={(e) => setNamaBerkas(e.target.files?.[0]?.name ?? "")}
+            className="sr-only"
+          />
+        </label>
+      </Kolom>
+
+      {/* Persetujuan */}
+      <div>
+        <div className="flex items-start gap-3">
+          <Checkbox
+            id="persetujuan"
+            name="persetujuan"
+            required
+            className="mt-0.5"
+            aria-invalid={!!errors.persetujuan}
+          />
+          <Label
+            htmlFor="persetujuan"
+            className="text-sm leading-relaxed font-normal text-foreground/80"
+          >
+            Saya menyetujui pemrosesan data pribadi saya untuk keperluan
+            rekrutmen di {NAMA_ORGANISASI}. Data saya akan disimpan dengan aman
+            dan tidak akan dibagikan ke pihak ketiga tanpa persetujuan saya.
+          </Label>
+        </div>
+        {errors.persetujuan && (
+          <p className="mt-1.5 text-sm text-destructive">{errors.persetujuan}</p>
+        )}
+      </div>
+
       {/* Turnstile Widget (dirender lewat useEffect) */}
       {SITE_KEY && (
         <div>
-          <Label className="mb-2 block">Verifikasi</Label>
           <div ref={containerRef} />
           {!isWidgetReady && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              Memuat verifikasi keamanan...
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Memuat verifikasi keamanan…
             </p>
           )}
         </div>
       )}
 
-      {/* Nama Lengkap */}
-      <div className="space-y-2">
-        <Label htmlFor="nama">Nama Lengkap</Label>
-        <Input
-          id="nama"
-          name="nama"
-          type="text"
-          placeholder="Masukkan nama lengkap Anda"
-          autoComplete="name"
-          required
-        />
-        {errors.nama && (
-          <p className="text-sm text-destructive">{errors.nama}</p>
-        )}
-      </div>
-
-      {/* Email */}
-      <div className="space-y-2">
-        <Label htmlFor="email">Email</Label>
-        <Input
-          id="email"
-          name="email"
-          type="email"
-          placeholder="contoh@email.com"
-          autoComplete="email"
-          required
-        />
-        {errors.email && (
-          <p className="text-sm text-destructive">{errors.email}</p>
-        )}
-      </div>
-
-      {/* Nomor Telepon */}
-      <div className="space-y-2">
-        <Label htmlFor="telepon">Nomor Telepon</Label>
-        <Input
-          id="telepon"
-          name="telepon"
-          type="tel"
-          placeholder="08xxxxxxxxxx"
-          autoComplete="tel"
-          required
-        />
-        {errors.telepon && (
-          <p className="text-sm text-destructive">{errors.telepon}</p>
-        )}
-      </div>
-
-      {/* Upload CV */}
-      <div className="space-y-2">
-        <Label htmlFor="cv">Curriculum Vitae (CV)</Label>
-        <Input
-          id="cv"
-          name="cv"
-          type="file"
-          accept=".pdf,application/pdf"
-          required
-        />
-        <p className="text-sm text-muted-foreground">
-          Format: PDF. Maksimal 4MB.
-        </p>
-        {errors.cv && <p className="text-sm text-destructive">{errors.cv}</p>}
-      </div>
-
-      {/* Persetujuan */}
-      <div className="flex items-start gap-3">
-        <Checkbox id="persetujuan" name="persetujuan" required />
-        <Label
-          htmlFor="persetujuan"
-          className="text-sm font-normal leading-relaxed"
-        >
-          Saya menyetujui pemrosesan data pribadi saya untuk keperluan
-          rekrutmen di Re:Form. Data saya akan disimpan dengan aman dan tidak
-          akan dibagikan ke pihak ketiga tanpa persetujuan saya.
-        </Label>
-      </div>
-      {errors.persetujuan && (
-        <p className="text-sm text-destructive">{errors.persetujuan}</p>
-      )}
-
       {/* Global Error */}
       {globalError && (
         <div
-          className="rounded-md bg-destructive/10 p-4 text-sm text-destructive"
+          className="rounded-xl bg-destructive/10 p-4 text-sm text-destructive"
           role="alert"
         >
           {globalError}
@@ -273,10 +310,37 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
       <Button
         type="submit"
         disabled={isPending || (!!SITE_KEY && !turnstileToken)}
-        className="w-full"
+        className="h-11 w-full rounded-xl text-sm font-semibold"
       >
-        {isPending ? "Mengirim..." : "Kirim Lamaran"}
+        {isPending && <Loader2 className="animate-spin" />}
+        {isPending ? "Mengirim lamaran…" : "Kirim lamaran"}
       </Button>
     </form>
+  );
+}
+
+function Kolom({
+  id,
+  label,
+  galat,
+  className,
+  children,
+}: {
+  id: string;
+  label: string;
+  galat?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={cn("space-y-2", className)}>
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      {galat && (
+        <p id={`${id}-galat`} className="text-sm text-destructive">
+          {galat}
+        </p>
+      )}
+    </div>
   );
 }

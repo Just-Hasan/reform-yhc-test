@@ -956,7 +956,7 @@ export type Database = {
           jalur: string
           klaster: string
           penanggung_jawab: string | null
-          ringkasan: string
+          ringkasan: string | null
           sesi_id: number
           status_tindak_lanjut: string
           sub_isu: string
@@ -972,7 +972,7 @@ export type Database = {
           jalur?: string
           klaster: string
           penanggung_jawab?: string | null
-          ringkasan: string
+          ringkasan?: string | null
           sesi_id: number
           status_tindak_lanjut?: string
           sub_isu: string
@@ -988,7 +988,7 @@ export type Database = {
           jalur?: string
           klaster?: string
           penanggung_jawab?: string | null
-          ringkasan?: string
+          ringkasan?: string | null
           sesi_id?: number
           status_tindak_lanjut?: string
           sub_isu?: string

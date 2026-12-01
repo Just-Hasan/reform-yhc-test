@@ -26,7 +26,7 @@ export const JUMLAH_KOLOM_EKSPOR = 48;
 export interface IsuEkspor {
   sub_isu: string;
   urgensi: string;
-  ringkasan: string;
+  ringkasan: string | null;
 }
 
 /** Data satu sesi yang sudah dirangkai, siap ditulis ke lembar kerja. */
@@ -118,7 +118,12 @@ export function headerEksporSesi(): string[] {
  */
 export function formatIsuEkspor(isu: IsuEkspor[]): string {
   return isu
-    .map((item) => `${item.sub_isu}/${item.urgensi} — ${item.ringkasan}`)
+    .map((item) => {
+      const ringkasan = item.ringkasan?.trim();
+      return ringkasan
+        ? `${item.sub_isu}/${item.urgensi} — ${ringkasan}`
+        : `${item.sub_isu}/${item.urgensi}`;
+    })
     .join(" | ");
 }
 

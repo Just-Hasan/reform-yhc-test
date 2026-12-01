@@ -1,95 +1,99 @@
 /**
- * Kartu lowongan untuk halaman daftar.
+ * Baris lowongan untuk halaman daftar.
  */
 
+import Link from "next/link";
 import { type LowonganPublik } from "@/lib/supabase/queries/karir";
-import { Badge } from "@/components/ui/badge";
-import { MapPin, Briefcase, Clock, DollarSign } from "lucide-react";
+import {
+  ArrowRight,
+  Briefcase,
+  Building2,
+  CalendarClock,
+  Laptop,
+  MapPin,
+  Wallet,
+} from "lucide-react";
+import {
+  LABEL_JENIS_KONTRAK,
+  LABEL_MODEL_KERJA,
+  label,
+  rentangGaji,
+  teksTenggat,
+} from "@/lib/label-karir";
+import { cn } from "@/lib/utils";
 
 interface KartuLowonganProps {
   lowongan: LowonganPublik;
 }
 
-const LABEL_JENIS_KONTRAK: Record<string, string> = {
-  full_time: "Full Time",
-  part_time: "Part Time",
-  kontrak: "Kontrak",
-  magang: "Magang",
-};
-
-const LABEL_MODEL_KERJA: Record<string, string> = {
-  wfo: "WFO",
-  wfh: "WFH",
-  hybrid: "Hybrid",
-};
-
-function formatGaji(amount: number): string {
-  if (amount >= 1000000) {
-    return `${(amount / 1000000).toFixed(1)}jt`;
-  }
-  return amount.toLocaleString("id-ID");
-}
-
-function formatTanggal(dateStr: string | null): string {
-  if (!dateStr) return "Tidak ada batas";
-  const date = new Date(dateStr);
-  return date.toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-}
-
 export function KartuLowongan({ lowongan }: KartuLowonganProps) {
+  const gaji = rentangGaji(lowongan);
+  const tenggat = teksTenggat(lowongan.berakhir_pada);
+
+  const meta = [
+    lowongan.lokasi && { ikon: MapPin, teks: lowongan.lokasi },
+    lowongan.jenis_kontrak && {
+      ikon: Briefcase,
+      teks: label(LABEL_JENIS_KONTRAK, lowongan.jenis_kontrak),
+    },
+    lowongan.model_kerja && {
+      ikon: Laptop,
+      teks: label(LABEL_MODEL_KERJA, lowongan.model_kerja),
+    },
+  ].filter(Boolean) as { ikon: typeof MapPin; teks: string }[];
+
   return (
-    <a
+    <Link
       href={`/karir/${lowongan.slug}`}
-      className="block p-6 border rounded-lg hover:border-primary hover:shadow-md transition-all"
+      className="group relative flex flex-col gap-4 px-5 py-5 outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset sm:flex-row sm:items-center sm:gap-6 sm:px-6"
     >
-      <div className="flex justify-between items-start gap-4">
-        <div className="flex-1">
-          <h3 className="font-semibold text-lg mb-1">{lowongan.judul}</h3>
-          {lowongan.unit && (
-            <p className="text-muted-foreground mb-3">{lowongan.unit}</p>
-          )}
-
-          <div className="flex flex-wrap gap-2">
-            {lowongan.lokasi && (
-              <Badge variant="secondary">
-                <MapPin className="w-3 h-3 mr-1" />
-                {lowongan.lokasi}
-              </Badge>
-            )}
-            {lowongan.jenis_kontrak && (
-              <Badge variant="outline">
-                <Briefcase className="w-3 h-3 mr-1" />
-                {LABEL_JENIS_KONTRAK[lowongan.jenis_kontrak] ??
-                  lowongan.jenis_kontrak}
-              </Badge>
-            )}
-            {lowongan.model_kerja && (
-              <Badge variant="outline">
-                <Clock className="w-3 h-3 mr-1" />
-                {LABEL_MODEL_KERJA[lowongan.model_kerja] ??
-                  lowongan.model_kerja}
-              </Badge>
-            )}
-          </div>
-        </div>
-
-        <div className="text-right">
-          {lowongan.tampilkan_gaji && lowongan.gaji_min && (
-            <div className="flex items-center gap-1 text-green-700 font-medium mb-2">
-              <DollarSign className="w-4 h-4" />
-              {formatGaji(lowongan.gaji_min)}
-              {lowongan.gaji_maks && ` - ${formatGaji(lowongan.gaji_maks)}`}
-            </div>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Berakhir: {formatTanggal(lowongan.berakhir_pada)}
+      <div className="min-w-0 flex-1">
+        <h3 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+          {lowongan.judul}
+        </h3>
+        {lowongan.unit && (
+          <p className="mt-0.5 flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Building2 className="size-3.5 shrink-0" />
+            {lowongan.unit}
           </p>
-        </div>
+        )}
+
+        {meta.length > 0 && (
+          <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-foreground/75">
+            {meta.map(({ ikon: Ikon, teks }) => (
+              <li key={teks} className="flex items-center gap-1.5">
+                <Ikon className="size-3.5 shrink-0 text-muted-foreground" />
+                {teks}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-    </a>
+
+      <div className="flex items-center justify-between gap-4 sm:flex-col sm:items-end sm:justify-center sm:gap-1.5">
+        {gaji && (
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground tabular-nums">
+            <Wallet className="size-3.5 text-muted-foreground" />
+            {gaji}
+          </p>
+        )}
+        <p
+          className={cn(
+            "flex items-center gap-1.5 text-xs",
+            tenggat.mendesak
+              ? "rounded-full bg-secondary/25 px-2 py-0.5 font-medium text-[oklch(0.42_0.09_75)]"
+              : "text-muted-foreground"
+          )}
+        >
+          <CalendarClock className="size-3.5" />
+          {tenggat.teks}
+        </p>
+      </div>
+
+      <ArrowRight
+        aria-hidden
+        className="hidden size-5 shrink-0 text-muted-foreground transition-[transform,color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1 group-hover:text-primary sm:block"
+      />
+    </Link>
   );
 }

@@ -91,7 +91,7 @@ export function StepIsu({ id, data, onTersimpan, onLanjut }: StepIsuProps) {
         urgensi: row.urgensi,
         jalur: row.jalur,
         izin_eskalasi: row.izin_eskalasi,
-        ringkasan: row.ringkasan,
+        ringkasan: row.ringkasan ?? "",
         konfirmasi_k8_2: false,
       }))
     );
@@ -123,12 +123,12 @@ export function StepIsu({ id, data, onTersimpan, onLanjut }: StepIsuProps) {
       ada_isu: adaIsu,
       isu: adaIsu
         ? isu.map((item) => ({
-            ...item,
-            konfirmasi_k8_2:
-              item.sub_isu === SUB_ISU_PERLU_URGENT
-                ? item.konfirmasi_k8_2
-                : false,
-          }))
+          ...item,
+          konfirmasi_k8_2:
+            item.sub_isu === SUB_ISU_PERLU_URGENT
+              ? item.konfirmasi_k8_2
+              : false,
+        }))
         : [],
       isu_menyangkut_atasan: menyangkutAtasan,
     });
@@ -217,7 +217,7 @@ export function StepIsu({ id, data, onTersimpan, onLanjut }: StepIsuProps) {
                         Isu {index + 1}
                       </CardTitle>
                       <CardDescription>
-                        Lengkapi klasifikasi, urgensi, dan inti keluhan.
+                        Lengkapi klasifikasi, urgensi, dan inti keluhan bila perlu.
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -361,10 +361,14 @@ export function StepIsu({ id, data, onTersimpan, onLanjut }: StepIsuProps) {
                       </div>
 
                       <Field>
-                        <FieldLabel>Inti keluhan</FieldLabel>
+                        <FieldLabel htmlFor={`ringkasan-isu-${index}`}>
+                          Inti keluhan (opsional)
+                        </FieldLabel>
                         <Textarea
+                          id={`ringkasan-isu-${index}`}
                           rows={3}
                           maxLength={300}
+                          placeholder="Ringkasan singkat keluhan bila ada (tanpa menyebut nama orang lain)"
                           value={item.ringkasan}
                           onChange={(e) =>
                             ubahIsu(index, { ringkasan: e.target.value })

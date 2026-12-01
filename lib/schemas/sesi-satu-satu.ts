@@ -209,13 +209,10 @@ export const skemaItemIsu = z
     izin_eskalasi: z.enum(["Tidak relevan", "Ya", "Tidak"], {
       error: "Izin eskalasi wajib diisi",
     }),
-    ringkasan: z
-      .string()
-      .min(1, "Inti keluhan wajib diisi")
-      .max(
-        BATAS_PANJANG.intiKeluhan,
-        `Inti keluhan maksimal ${BATAS_PANJANG.intiKeluhan} karakter`
-      ),
+    ringkasan: teksPendek(
+      BATAS_PANJANG.intiKeluhan,
+      `Inti keluhan maksimal ${BATAS_PANJANG.intiKeluhan} karakter`
+    ),
     konfirmasi_k8_2: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
