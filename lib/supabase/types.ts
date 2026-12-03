@@ -956,7 +956,7 @@ export type Database = {
           jalur: string
           klaster: string
           penanggung_jawab: string | null
-          ringkasan: string | null
+          ringkasan: string
           sesi_id: number
           status_tindak_lanjut: string
           sub_isu: string
@@ -972,7 +972,7 @@ export type Database = {
           jalur?: string
           klaster: string
           penanggung_jawab?: string | null
-          ringkasan?: string | null
+          ringkasan: string
           sesi_id: number
           status_tindak_lanjut?: string
           sub_isu: string
@@ -988,7 +988,7 @@ export type Database = {
           jalur?: string
           klaster?: string
           penanggung_jawab?: string | null
-          ringkasan?: string | null
+          ringkasan?: string
           sesi_id?: number
           status_tindak_lanjut?: string
           sub_isu?: string
@@ -1393,7 +1393,12 @@ export type Database = {
       klaim_pengingat_ulang_tahun: { Args: never; Returns: Json }
       pemilik_gambar_follow_up: { Args: { p_nama: string }; Returns: boolean }
       rekap_sesi_satu_satu: {
-        Args: { p_dari?: string; p_sampai?: string }
+        Args: {
+          p_dari?: string | null
+          p_kelompok?: string | null
+          p_sampai?: string | null
+          p_unit_id?: number | null
+        }
         Returns: Json
       }
       test_pengingat_pekerjaan_harian: {

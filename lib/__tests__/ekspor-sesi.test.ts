@@ -1,24 +1,21 @@
 /**
- * Unit tests untuk pembentuk data export sesi.
- *
- * Yang dijaga: jumlah dan urutan kolom tetap 48, pemetaan skor ke butir
- * benar, dan format daftar isu sesuai ketentuan.
+ * Unit tests untuk pembentuk workbook multi-sheet export sesi.
  */
 
 import { describe, it, expect } from "vitest";
 
 import {
-  JUMLAH_KOLOM_EKSPOR,
-  barisEksporSesi,
   formatIsuEkspor,
-  headerEksporSesi,
+  lembarEksporSesi,
   type DataEksporSesi,
 } from "@/lib/ekspor-sesi";
 import { BUTIR_SKOR } from "@/lib/sesi-satu-satu";
 
-const sesiContoh: DataEksporSesi = {
+const sesiPromotor: DataEksporSesi = {
   kode: "S-004",
+  status: "selesai",
   tanggal: "2026-10-23",
+  pembuat: "Admin HC",
   nama: null,
   unit: "Digitaliz",
   kelompok_unit: "Sekretariat YHC · Digitaliz · PBB",
@@ -26,9 +23,11 @@ const sesiContoh: DataEksporSesi = {
   status_kerja: "PKWT",
   kanal: "Tatap muka",
   skor: {
-    S1: { nilai: 7, alasan: "alasan S1" },
+    S1: { nilai: 8, alasan: "alasan S1" },
     S2: { nilai: 6, alasan: "alasan S2" },
-    E5: { nilai: 0, alasan: null },
+    E1: { nilai: 8, alasan: null },
+    E5: { nilai: 9, alasan: null },
+    A1: { nilai: 8, alasan: null },
   },
   nilai_n1: "Jujur",
   nilai_n2: "Disiplin",
@@ -50,86 +49,98 @@ const sesiContoh: DataEksporSesi = {
   masukan_atasan_perbaiki: "atasan perbaiki",
   isu_menyangkut_atasan: false,
   isu: [
-    { sub_isu: "K3.2", urgensi: "U2", ringkasan: "beban menumpuk pada orang yang sama" },
+    {
+      klaster: "K3",
+      sub_isu: "K3.2",
+      urgensi: "U2",
+      jalur: "Sistemik",
+      izin_eskalasi: "Ya",
+      ringkasan: "beban menumpuk pada orang yang sama",
+      status_tindak_lanjut: "diproses",
+      penanggung_jawab: "Budi",
+      tenggat: "2026-11-15",
+      catatan_tindak_lanjut: "Sedang evaluasi tugas",
+    },
   ],
 };
 
-describe("headerEksporSesi", () => {
-  it("memuat 48 kolom", () => {
-    expect(headerEksporSesi()).toHaveLength(JUMLAH_KOLOM_EKSPOR);
-  });
+const sesiDetraktor: DataEksporSesi = {
+  ...sesiPromotor,
+  kode: "S-005",
+  nama: "Sari",
+  unit: "BCTI",
+  kelompok_unit: "BCTI · Hafecs · Compre.id",
+  skor: {
+    S1: { nilai: 5, alasan: "alasan S1" },
+    E5: { nilai: 4, alasan: null },
+  },
+  isu: [],
+};
 
-  it("menyertakan seluruh butir skor", () => {
-    const header = headerEksporSesi();
-    for (const butir of BUTIR_SKOR) {
-      expect(header.some((judul) => judul.startsWith(`${butir.code} - `))).toBe(
-        true
-      );
+describe("lembarEksporSesi", () => {
+  const lembar = lembarEksporSesi([sesiPromotor, sesiDetraktor]);
+
+  it("membagi export menjadi 5 sheet dengan nama valid Excel (<=31 karakter)", () => {
+    expect(lembar.map((l) => l.nama)).toEqual([
+      "Ringkasan & eNPS",
+      "Daftar Sesi",
+      "Skor & Alasan",
+      "Percakapan & Masukan",
+      "Isu & Tindak Lanjut",
+    ]);
+    for (const l of lembar) {
+      expect(l.nama.length).toBeLessThanOrEqual(31);
     }
   });
-});
 
-describe("barisEksporSesi", () => {
-  const isi = barisEksporSesi([sesiContoh]);
+  it("menghitung ringkasan eNPS dan rekap per unit di sheet Ringkasan & eNPS", () => {
+    const ringkasan = lembar[0].baris;
+    const barisTotal = ringkasan.find((r) => r[0] === "Total sesi selesai");
+    const barisEnps = ringkasan.find((r) => r[0] === "Skor eNPS");
+    const barisDigitaliz = ringkasan.find((r) => r[0] === "Digitaliz");
 
-  it("menghasilkan satu baris header dan satu baris per sesi", () => {
-    expect(isi).toHaveLength(2);
-    expect(isi[1]).toHaveLength(JUMLAH_KOLOM_EKSPOR);
+    expect(barisTotal?.[1]).toBe(2);
+    // 1 Promotor (50%) - 1 Detraktor (50%) = 0
+    expect(barisEnps?.[1]).toBe(0);
+    expect(barisDigitaliz?.[7]).toBe(100);
   });
 
-  it("menulis identitas sesi di kolom awal", () => {
-    const baris = isi[1];
-    expect(baris.slice(0, 8)).toEqual([
-      "S-004",
-      "2026-10-23",
-      "Anonim",
-      "Digitaliz",
-      "Sekretariat YHC · Digitaliz · PBB",
-      "1-2 tahun",
-      "PKWT",
-      "Tatap muka",
-    ]);
+  it("menyertakan kode deskriptif, status, eNPS, dan rata-rata di Daftar Sesi", () => {
+    const daftar = lembar[1].baris;
+    const baris1 = daftar[1];
+    const baris2 = daftar[2];
+
+    expect(baris1[0]).toBe("S-004");
+    expect(baris1[1]).toBe("S-004 · Promotor (9)");
+    expect(baris1[2]).toBe("Selesai");
+    expect(baris1[5]).toBe("Anonim");
+    expect(baris1[11]).toBe(9);
+    expect(baris1[12]).toBe("Promotor");
+    expect(baris1[13]).toBe(7); // rata S1=8, S2=6
+
+    expect(baris2[1]).toBe("S-005 · Detraktor (4)");
+    expect(baris2[5]).toBe("Sari");
   });
 
-  it("menaruh skor sesuai butirnya", () => {
-    const baris = isi[1];
-    const mulaiSkor = 8;
-    const skor = BUTIR_SKOR.map(
-      (butir, index) => baris[mulaiSkor + index] as number | string
-    );
+  it("memetakan seluruh 15 butir skor dan 4 alasan di sheet Skor & Alasan", () => {
+    const skorSheet = lembar[2].baris;
+    const header = skorSheet[0];
+    const baris1 = skorSheet[1];
 
-    expect(skor[0]).toBe(7);
-    expect(skor[1]).toBe(6);
-    // Butir tanpa jawaban ditulis kosong, bukan nol.
-    expect(skor[2]).toBe("");
-    // E5 boleh bernilai 0.
-    expect(skor[8]).toBe(0);
+    expect(header).toHaveLength(5 + BUTIR_SKOR.length + 4);
+    expect(baris1[5]).toBe(8); // S1
+    expect(baris1[7]).toBe(""); // S3 kosong
+    expect(baris1[5 + 8]).toBe(9); // E5
+    expect(baris1[5 + BUTIR_SKOR.length]).toBe("alasan S1");
   });
 
-  it("menulis alasan skor S1-S4 setelah kolom skor", () => {
-    const baris = isi[1];
-    const mulaiAlasan = 8 + BUTIR_SKOR.length;
-    expect(baris[mulaiAlasan]).toBe("alasan S1");
-    expect(baris[mulaiAlasan + 1]).toBe("alasan S2");
-    expect(baris[mulaiAlasan + 2]).toBe("");
-    expect(baris[mulaiAlasan + 3]).toBe("");
-  });
-
-  it("menulis kolom isu di bagian akhir", () => {
-    const baris = isi[1];
-    const tigaTerakhir = baris.slice(-3);
-    expect(tigaTerakhir[0]).toBe("Ya");
-    expect(tigaTerakhir[1]).toBe(
-      "K3.2/U2 — beban menumpuk pada orang yang sama"
-    );
-    expect(tigaTerakhir[2]).toBe("Tidak");
-  });
-
-  it("menandai sesi tanpa isu sebagai tidak ada isu", () => {
-    const isiTanpaIsu = barisEksporSesi([{ ...sesiContoh, isu: [] }]);
-    const tigaTerakhir = isiTanpaIsu[1].slice(-3);
-    expect(tigaTerakhir[0]).toBe("Tidak");
-    expect(tigaTerakhir[1]).toBe("");
+  it("memecah setiap isu ke baris tersendiri di sheet Isu & Tindak Lanjut", () => {
+    const isuSheet = lembar[4].baris;
+    expect(isuSheet).toHaveLength(2); // 1 header + 1 isu
+    expect(isuSheet[1][0]).toBe("S-004");
+    expect(isuSheet[1][5]).toContain("K3.2");
+    expect(isuSheet[1][11]).toBe("Diproses");
+    expect(isuSheet[1][12]).toBe("Budi");
   });
 });
 

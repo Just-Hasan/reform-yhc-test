@@ -248,6 +248,51 @@ export const LABEL_STATUS_TINDAK_LANJUT: Record<string, string> = {
 };
 
 /* =====================================================
+ * Employee Net Promoter Score (eNPS) dari butir E5 (0-10)
+ * ===================================================== */
+
+export type KategoriEnps = "promotor" | "pasif" | "detraktor";
+
+export const LABEL_KATEGORI_ENPS: Record<KategoriEnps, string> = {
+  promotor: "Promotor",
+  pasif: "Pasif",
+  detraktor: "Detraktor",
+};
+
+/**
+ * Tentukan kategori eNPS dari skor butir E5 (0-10):
+ * 9-10 Promotor, 7-8 Pasif, 0-6 Detraktor.
+ */
+export function kategoriEnps(
+  nilai: number | null | undefined
+): KategoriEnps | null {
+  if (nilai === null || nilai === undefined) return null;
+  if (nilai >= 9) return "promotor";
+  if (nilai >= 7) return "pasif";
+  if (nilai >= 0) return "detraktor";
+  return null;
+}
+
+/** Format kode sesi deskriptif berdasarkan skor eNPS (mis. "S-001 · Promotor (9)"). */
+export function kodeSesiDeskriptif(
+  kode: string,
+  nilaiE5: number | null | undefined
+): string {
+  const kategori = kategoriEnps(nilaiE5);
+  if (!kategori) return kode;
+  return `${kode} · ${LABEL_KATEGORI_ENPS[kategori]} (${nilaiE5})`;
+}
+
+/** Interpretasi skor eNPS (-100 sampai +100). */
+export function interpretasiEnps(skor: number | null | undefined): string {
+  if (skor === null || skor === undefined) return "Belum ada data eNPS";
+  if (skor < 0) return "Perlu perbaikan segera";
+  if (skor < 30) return "Membangun loyalitas";
+  if (skor <= 50) return "Lingkungan kerja baik";
+  return "Budaya kuat & loyalitas tinggi";
+}
+
+/* =====================================================
  * Isu
  * ===================================================== */
 
@@ -462,7 +507,7 @@ export interface SesiIsuRow {
   urgensi: string;
   jalur: string;
   izin_eskalasi: string;
-  ringkasan: string | null;
+  ringkasan: string;
   status_tindak_lanjut: string;
   penanggung_jawab: string | null;
   tenggat: string | null;
@@ -497,12 +542,36 @@ export interface RecapSkorItem {
   persen_di_bawah_ambang?: number | null;
 }
 
+export interface RecapEnps {
+  total_responden: number;
+  promotor: number;
+  pasif: number;
+  detraktor: number;
+  persen_promotor: number | null;
+  persen_pasif: number | null;
+  persen_detraktor: number | null;
+  skor_enps: number | null;
+}
+
 export interface RecapKelompokUnit {
   kelompok: string;
   tersedia: boolean;
   jumlah_sesi?: number;
   rata_kepuasan?: number | null;
   rata_keterlibatan?: number | null;
+  rata_aspek_kerja?: number | null;
+  enps?: RecapEnps;
+}
+
+export interface RecapUnitKerja {
+  unit_id: number;
+  unit: string;
+  kelompok: string;
+  jumlah_sesi: number;
+  rata_kepuasan?: number | null;
+  rata_keterlibatan?: number | null;
+  rata_aspek_kerja?: number | null;
+  enps?: RecapEnps;
 }
 
 export interface RecapAlasan {
@@ -538,7 +607,13 @@ export interface RecapNilai {
 export interface RecapResult {
   ambang: number;
   total_sesi: number;
+  total_unit_berpartisipasi?: number;
   tersedia: boolean;
+  filter?: {
+    kelompok?: string | null;
+    unit_id?: number | null;
+  };
+  enps?: RecapEnps;
   ringkasan?: {
     rata_kepuasan?: number | null;
     rata_keterlibatan?: number | null;
@@ -550,6 +625,7 @@ export interface RecapResult {
   skor_disamarkan?: RecapSkorItem[];
   kelompok_unit?: RecapKelompokUnit[];
   kelompok_unit_disamarkan?: RecapKelompokUnit[];
+  unit_kerja?: RecapUnitKerja[];
   alasan_skor_rendah?: RecapAlasan[];
   masukan?: RecapMasukan[];
   klaster_isu?: RecapKlaster[];
@@ -603,24 +679,43 @@ const LABEL_SLOT_NILAI: Record<string, string> = {
  */
 export function buildRecapNarrative(
   recap: RecapResult,
-  periode?: string
+  periode?: string,
+  cakupanLabel?: string
 ): string {
   const baris: string[] = [];
-  const ambang = recap.ambang ?? AMBANG_ANONIMITAS;
+  const unitAktif = recap.total_unit_berpartisipasi;
 
   baris.push("Rekap Sesi Satu-Satu Human Capital");
+  if (cakupanLabel) {
+    baris.push(`Cakupan: ${cakupanLabel}`);
+  }
   if (periode) {
     baris.push(`Periode: ${periode}`);
   }
   baris.push(
-    `Jumlah sesi: ${recap.total_sesi} (ambang anonimitas ${ambang})`
+    typeof unitAktif === "number"
+      ? `Jumlah sesi selesai: ${recap.total_sesi} dari ${unitAktif} unit kerja berpartisipasi.`
+      : `Jumlah sesi selesai: ${recap.total_sesi}.`
   );
 
-  if (!recap.tersedia) {
+  if (!recap.tersedia || recap.total_sesi === 0) {
     baris.push(
-      `Data belum mencapai ambang ${ambang} sesi, sehingga rekap anonim belum ditampilkan.`
+      "Belum ada sesi selesai pada cakupan ini, sehingga rekap belum dapat disusun."
     );
     return baris.join("\n\n");
+  }
+
+  const enps = recap.enps;
+  if (enps && enps.total_responden > 0 && enps.skor_enps !== null) {
+    const skorTeks =
+      enps.skor_enps > 0
+        ? `+${formatPersentase(enps.skor_enps)}`
+        : formatPersentase(enps.skor_enps);
+    baris.push(
+      `Employee Net Promoter Score (eNPS) berada pada skor ${skorTeks} (${interpretasiEnps(enps.skor_enps)}). Dari ${enps.total_responden} responden yang mengisi butir E5, tercatat ${enps.promotor} Promotor (${formatPersentase(enps.persen_promotor)}%), ${enps.pasif} Pasif (${formatPersentase(enps.persen_pasif)}%), dan ${enps.detraktor} Detraktor (${formatPersentase(enps.persen_detraktor)}%).`
+    );
+  } else {
+    baris.push("Belum ada responden yang mengisi butir eNPS (E5).");
   }
 
   const ringkasan = recap.ringkasan ?? {};
@@ -687,11 +782,11 @@ export function buildRecapNarrative(
     }
   }
 
-  // Klaster isu yang lolos ambang
+  // Klaster isu yang muncul
   const klasterTersedia = (recap.klaster_isu ?? []).filter((k) => k.tersedia);
   if (klasterTersedia.length > 0) {
     baris.push(
-      `Klaster isu yang lolos ambang: ${klasterTersedia
+      `Klaster isu yang tercatat: ${klasterTersedia
         .map(
           (k) =>
             `${k.klaster} - ${labelKlaster(k.klaster)} (${k.jumlah_sesi} sesi)`
@@ -722,12 +817,10 @@ export function buildRecapNarrative(
     baris.push(`Total isu dengan urgensi U1: ${ringkasan.jumlah_isu_u1}.`);
   }
 
-  // Jumlah sesi yang Reporting isu
+  // Jumlah sesi yang melaporkan isu
   const sesiDenganIsu = ringkasan.jumlah_sesi_dengan_isu;
-  if (sesiDenganIsu === null || sesiDenganIsu === undefined) {
-    baris.push(`Sesi yang reporting isu: < ${ambang}.`);
-  } else {
-    baris.push(`Sesi yang reporting isu: ${sesiDenganIsu}.`);
+  if (typeof sesiDenganIsu === "number") {
+    baris.push(`Sesi yang melaporkan isu: ${sesiDenganIsu}.`);
   }
 
   baris.push(CATATAN_TAFSIR);
@@ -854,6 +947,19 @@ export interface DataFase {
 /** Baris daftar sesi (ringkas). */
 export interface SesiDaftarItem extends SesiRow {
   nama_penutur: string | null;
+  unit_nama: string | null;
+  unit_kelompok: string | null;
+  skor_e5: number | null;
   jumlah_isu: number;
   jumlah_isu_u1: number;
+}
+
+/** Detail lengkap satu sesi (untuk dialog detail di daftar sesi). */
+export interface DetailSesi {
+  sesi: SesiRow;
+  unit_nama: string | null;
+  unit_kelompok: string | null;
+  nama_penutur: string | null;
+  skor: SesiSkorRow[];
+  isu: SesiIsuRow[];
 }

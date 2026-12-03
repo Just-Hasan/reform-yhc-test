@@ -159,6 +159,11 @@ export function StepSkor({ id, data, onTersimpan, onLanjut }: StepSkorProps) {
               <Field key={butir.code}>
                 <FieldLabel>
                   {butir.code}. {butir.label}
+                  {butir.code === "E5" && (
+                    <span className="ml-2 rounded-md bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                      eNPS · {TEKS_JANGKAR_SKALA.rekomendasi}
+                    </span>
+                  )}
                 </FieldLabel>
                 <ScoreScale
                   idPrefix={`skor-${butir.code}`}

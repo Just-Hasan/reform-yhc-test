@@ -20,7 +20,7 @@ import {
 } from "./follow-up-list";
 import { RecapTab } from "./recap-tab";
 import { SessionList } from "./session-list";
-import type { SesiDaftarItem } from "@/lib/sesi-satu-satu";
+import type { SesiDaftarItem, UnitKerjaRow } from "@/lib/sesi-satu-satu";
 
 interface TabsSesiProps {
   sesiAwal: SesiDaftarItem[];
@@ -29,6 +29,7 @@ interface TabsSesiProps {
   isuAwal: IsuTindakLanjut[];
   totalIsu: number;
   profilAwal: { id: string; nama: string }[];
+  unitKerjaAwal: UnitKerjaRow[];
 }
 
 export function TabsSesi({
@@ -38,6 +39,7 @@ export function TabsSesi({
   isuAwal,
   totalIsu,
   profilAwal,
+  unitKerjaAwal,
 }: TabsSesiProps) {
   return (
     <Tabs defaultValue="sesi" className="w-full">
@@ -52,6 +54,7 @@ export function TabsSesi({
           sesiAwal={sesiAwal}
           total={totalSesi}
           filterAwal={filterAwal}
+          unitKerjaAwal={unitKerjaAwal}
         />
       </TabsContent>
 
@@ -64,7 +67,7 @@ export function TabsSesi({
       </TabsContent>
 
       <TabsContent value="rekap">
-        <RecapTab />
+        <RecapTab unitKerjaAwal={unitKerjaAwal} />
       </TabsContent>
     </Tabs>
   );
