@@ -3,9 +3,9 @@
 /**
  * Tombol export data sesi.
  *
- * Satu tombol dengan tiga pilihan: Excel (.xlsx), CSV, dan salin ke
- * clipboard. Data diambil dari server (satu baris per sesi, 48 kolom),
- * lalu file dibuat di sisi klien memakai SheetJS.
+ * - Excel (.xlsx) menghasilkan workbook multi-sheet (Ringkasan & eNPS,
+ *   Daftar Sesi, Skor & Alasan, Percakapan & Masukan, Isu & Tindak Lanjut).
+ * - CSV dan Salin ke clipboard mengekspor sheet utama "Daftar Sesi".
  */
 
 import { useState } from "react";
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { eksporDataSesi } from "@/lib/actions/sesi-satu-satu";
+import type { HasilEksporSesi } from "@/lib/ekspor-sesi";
 
 /** Nama file export, memakai tanggal WITA. */
 function namaBerkas(ekstensi: string): string {
@@ -51,7 +52,7 @@ export function TombolEksporData() {
   const [sibuk, setSibuk] = useState(false);
 
   /** Ambil data export dari server. Null bila gagal. */
-  async function ambilData(): Promise<(string | number)[][] | null> {
+  async function ambilData(): Promise<HasilEksporSesi | null> {
     setSibuk(true);
     const hasil = await eksporDataSesi();
     setSibuk(false);
@@ -65,44 +66,49 @@ export function TombolEksporData() {
   }
 
   async function eksporXlsx() {
-    const isi = await ambilData();
-    if (!isi) return;
-
-    const lembar = XLSX.utils.aoa_to_sheet(isi);
-    lembar["!cols"] = isi[0].map((_, index) => ({
-      wch: index < 8 ? 18 : index < 27 ? 10 : 42,
-    }));
+    const data = await ambilData();
+    if (!data) return;
 
     const buku = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(buku, lembar, "Sesi Satu-Satu");
+    for (const item of data.lembar) {
+      const lembar = XLSX.utils.aoa_to_sheet(item.baris);
+      lembar["!cols"] = item.lebarKolom.map((wch) => ({ wch }));
+      XLSX.utils.book_append_sheet(buku, lembar, item.nama);
+    }
 
     XLSX.writeFile(buku, namaBerkas("xlsx"), { compression: true });
 
-    toast.success(`${isi.length - 1} sesi diekspor ke Excel`);
+    toast.success(
+      `${data.jumlahSesi} sesi diekspor ke Excel (${data.lembar.length} sheet)`
+    );
   }
 
   async function eksporCsv() {
-    const isi = await ambilData();
-    if (!isi) return;
+    const data = await ambilData();
+    if (!data) return;
 
-    const lembar = XLSX.utils.aoa_to_sheet(isi);
+    const utama =
+      data.lembar.find((l) => l.nama === "Daftar Sesi") ?? data.lembar[0];
+    const lembar = XLSX.utils.aoa_to_sheet(utama.baris);
     const csv = XLSX.utils.sheet_to_csv(lembar);
 
     unduhBerkas(csv, namaBerkas("csv"), "text/csv;charset=utf-8");
 
-    toast.success(`${isi.length - 1} sesi diekspor ke CSV`);
+    toast.success(`${data.jumlahSesi} sesi diekspor ke CSV`);
   }
 
   async function salinKeClipboard() {
-    const isi = await ambilData();
-    if (!isi) return;
+    const data = await ambilData();
+    if (!data) return;
 
-    const lembar = XLSX.utils.aoa_to_sheet(isi);
+    const utama =
+      data.lembar.find((l) => l.nama === "Daftar Sesi") ?? data.lembar[0];
+    const lembar = XLSX.utils.aoa_to_sheet(utama.baris);
     const tsv = XLSX.utils.sheet_to_csv(lembar, { FS: "\t" });
 
     try {
       await navigator.clipboard.writeText(tsv);
-      toast.success("Data sesi disalin ke clipboard");
+      toast.success("Daftar sesi disalin ke clipboard");
     } catch {
       toast.error("Clipboard tidak dapat diakses. Gunakan export CSV.");
     }
@@ -121,7 +127,7 @@ export function TombolEksporData() {
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={eksporXlsx}>
           <FileSpreadsheet className="size-4 mr-2" />
-          Excel (.xlsx)
+          Excel (.xlsx) — 5 sheet
         </DropdownMenuItem>
         <DropdownMenuItem onClick={eksporCsv}>
           <FileText className="size-4 mr-2" />

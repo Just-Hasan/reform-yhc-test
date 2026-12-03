@@ -9,6 +9,7 @@ import {
   ambilDaftarProfil,
   ambilDaftarSesi,
   ambilDaftarTindakLanjut,
+  ambilUnitKerja,
 } from "@/lib/actions/sesi-satu-satu";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 
@@ -32,7 +33,7 @@ export default async function HalamanSesi({ searchParams }: HalamanSesiProps) {
       ? params.status
       : undefined;
 
-  const [{ sesi, total }, { isu, total: totalIsu }, daftarProfil] =
+  const [{ sesi, total }, { isu, total: totalIsu }, daftarProfil, daftarUnit] =
     await Promise.all([
       ambilDaftarSesi({
         status,
@@ -42,6 +43,7 @@ export default async function HalamanSesi({ searchParams }: HalamanSesiProps) {
       }),
       ambilDaftarTindakLanjut({ halaman: 1, ukuran: 100 }),
       ambilDaftarProfil(),
+      ambilUnitKerja(),
     ]);
 
   return (
@@ -51,8 +53,8 @@ export default async function HalamanSesi({ searchParams }: HalamanSesiProps) {
           <div>
             <h1 className="text-2xl font-bold">Sesi Satu-Satu</h1>
             <p className="text-sm text-muted-foreground">
-              Kelola sesi one-on-one Human Capital. Data hanya terlihat oleh
-              pembuat sesi.
+              Kelola sesi one-on-one Human Capital. Data dapat diakses bersama
+              oleh Super Admin dan HCM.
             </p>
           </div>
           <TombolEksporData />
@@ -65,6 +67,7 @@ export default async function HalamanSesi({ searchParams }: HalamanSesiProps) {
           isuAwal={isu as unknown as IsuTindakLanjut[]}
           totalIsu={totalIsu}
           profilAwal={daftarProfil}
+          unitKerjaAwal={daftarUnit}
         />
       </div>
     </AuthenticatedLayout>

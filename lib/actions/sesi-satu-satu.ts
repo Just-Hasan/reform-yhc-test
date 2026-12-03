@@ -5,7 +5,7 @@
  *
  * Catatan keamanan:
  * - Akses memakai getUser() (diverifikasi ke server Auth).
- * - Setiap aksi memastikan sesi milik pengguna yang sedang masuk.
+ * - Setiap aksi memastikan peran pengguna adalah super_admin atau hcm.
  * - Log tidak pernah memuat nama penutur, teks bebas, atau id pengguna.
  */
 
@@ -13,14 +13,16 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createClientAdmin } from "@/lib/supabase/admin";
 import {
-  barisEksporSesi,
+  lembarEksporSesi,
   type DataEksporSesi,
+  type HasilEksporSesi,
   type IsuEkspor,
 } from "@/lib/ekspor-sesi";
 import {
   idSesi,
   skemaFilterRekap,
   skemaFilterSesi,
+  skemaHapusBanyakSesi,
   skemaLangkah1,
   skemaLangkah2,
   skemaLangkah3,
@@ -31,6 +33,7 @@ import {
 import {
   KODE_BUTIR,
   type DataFase,
+  type DetailSesi,
   type RecapResult,
   type SesiDaftarItem,
   type SesiIsuRow,
@@ -116,18 +119,14 @@ async function cekAksesSesi(): Promise<{
   return { punyaAkses, userId: user.id };
 }
 
-/** Pastikan sesi ada, milik pengguna, dan belum dihapus. */
-async function ambilSesiMilik(
-  id: number,
-  userId: string
-): Promise<SesiRow | null> {
+/** Pastikan sesi ada dan belum dihapus (akses bersama super_admin & hcm). */
+async function ambilSesiAktif(id: number): Promise<SesiRow | null> {
   const supabase = await createClient();
 
   const { data } = await supabase
     .from("sesi_satu_satu")
     .select("*")
     .eq("id", id)
-    .eq("dibuat_oleh", userId)
     .is("dihapus_di", null)
     .maybeSingle();
 
@@ -184,7 +183,22 @@ function ambilNamaPenutur(
   return embed.nama ?? null;
 }
 
-/** Daftar sesi milik pengguna yang sedang masuk. */
+/** Embed unit_kerja bisa berupa array atau objek tunggal. */
+function ambilInfoUnit(
+  embed:
+    | { nama: string; kelompok: string }[]
+    | { nama: string; kelompok: string }
+    | null
+): { nama: string | null; kelompok: string | null } {
+  if (!embed) return { nama: null, kelompok: null };
+  const row = Array.isArray(embed) ? embed[0] : embed;
+  return {
+    nama: row?.nama ?? null,
+    kelompok: row?.kelompok ?? null,
+  };
+}
+
+/** Daftar seluruh sesi (akses bersama super_admin & hcm). */
 export async function ambilDaftarSesi(filter: unknown): Promise<{
   sesi: SesiDaftarItem[];
   total: number;
@@ -214,11 +228,12 @@ export async function ambilDaftarSesi(filter: unknown): Promise<{
       skrip_dibacakan, isu_menyangkut_atasan, langkah_terakhir, status,
       selesai_di, dibuat_oleh, dibuat_di, diperbarui_di, dihapus_di,
       sesi_identitas(nama),
-      sesi_isu(id, urgensi)
+      sesi_isu(id, urgensi),
+      unit_kerja(nama, kelompok),
+      sesi_skor(butir, nilai)
     `,
       { count: "exact" }
     )
-    .eq("dibuat_oleh", userId)
     .is("dihapus_di", null);
 
   if (status) {
@@ -243,15 +258,27 @@ export async function ambilDaftarSesi(filter: unknown): Promise<{
 
   const sesi = (data as unknown as Array<
     SesiRow & {
-      sesi_identitas: { nama: string }[] | null;
+      sesi_identitas: { nama: string }[] | { nama: string } | null;
       sesi_isu: { id: number; urgensi: string }[] | null;
+      unit_kerja:
+        | { nama: string; kelompok: string }[]
+        | { nama: string; kelompok: string }
+        | null;
+      sesi_skor: { butir: string; nilai: number | null }[] | null;
     }
-  >).map((row) => ({
-    ...row,
-    nama_penutur: ambilNamaPenutur(row.sesi_identitas),
-    jumlah_isu: row.sesi_isu?.length ?? 0,
-    jumlah_isu_u1: row.sesi_isu?.filter((i) => i.urgensi === "U1").length ?? 0,
-  }));
+  >).map((row) => {
+    const infoUnit = ambilInfoUnit(row.unit_kerja);
+    const e5 = row.sesi_skor?.find((s) => s.butir === "E5");
+    return {
+      ...row,
+      nama_penutur: ambilNamaPenutur(row.sesi_identitas),
+      unit_nama: infoUnit.nama,
+      unit_kelompok: infoUnit.kelompok,
+      skor_e5: e5?.nilai ?? null,
+      jumlah_isu: row.sesi_isu?.length ?? 0,
+      jumlah_isu_u1: row.sesi_isu?.filter((i) => i.urgensi === "U1").length ?? 0,
+    };
+  });
 
   return {
     sesi,
@@ -262,7 +289,65 @@ export async function ambilDaftarSesi(filter: unknown): Promise<{
   };
 }
 
-/** Detail satu sesi (hanya milik pengguna). */
+/** Detail lengkap satu sesi untuk dialog detail. */
+export async function ambilDetailSesi(
+  id: number
+): Promise<HasilOperasi<DetailSesi>> {
+  const hasilId = idSesi.safeParse(id);
+  if (!hasilId.success) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const { punyaAkses, userId } = await cekAksesSesi();
+  if (!punyaAkses || !userId) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const sesi = await ambilSesiAktif(id);
+  if (!sesi) {
+    return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
+  }
+
+  const supabase = await createClient();
+
+  const [hasilIdentitas, hasilSkor, hasilIsu, hasilUnit] = await Promise.all([
+    supabase
+      .from("sesi_identitas")
+      .select("nama")
+      .eq("sesi_id", id)
+      .maybeSingle(),
+    supabase
+      .from("sesi_skor")
+      .select("sesi_id, butir, nilai, alasan")
+      .eq("sesi_id", id),
+    supabase
+      .from("sesi_isu")
+      .select("*")
+      .eq("sesi_id", id)
+      .order("id", { ascending: true }),
+    sesi.unit_id
+      ? supabase
+          .from("unit_kerja")
+          .select("nama, kelompok")
+          .eq("id", sesi.unit_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+
+  return {
+    berhasil: true,
+    data: {
+      sesi,
+      unit_nama: hasilUnit.data?.nama ?? null,
+      unit_kelompok: hasilUnit.data?.kelompok ?? null,
+      nama_penutur: hasilIdentitas.data?.nama ?? null,
+      skor: (hasilSkor.data ?? []) as SesiSkorRow[],
+      isu: (hasilIsu.data ?? []) as SesiIsuRow[],
+    },
+  };
+}
+
+/** Detail satu sesi. */
 export async function ambilSesi(id: number): Promise<HasilOperasi<SesiRow>> {
   const hasilId = idSesi.safeParse(id);
   if (!hasilId.success) {
@@ -274,7 +359,7 @@ export async function ambilSesi(id: number): Promise<HasilOperasi<SesiRow>> {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -307,7 +392,7 @@ export async function ambilLangkah1(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -348,7 +433,7 @@ export async function ambilLangkah2(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -381,7 +466,7 @@ export async function ambilLangkah5(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -401,7 +486,7 @@ export async function ambilLangkah5(
   return { berhasil: true, data: (data ?? []) as SesiIsuRow[] };
 }
 
-/** Daftar isu milik pengguna yang perlu ditindaklanjuti. */
+/** Daftar isu yang perlu ditindaklanjuti (akses bersama super_admin & hcm). */
 export async function ambilDaftarTindakLanjut(filter: {
   status?: string;
   urgensi?: string;
@@ -429,7 +514,6 @@ export async function ambilDaftarTindakLanjut(filter: {
       `*, sesi_satu_satu!inner(kode, tanggal, dibuat_oleh, dihapus_di)`,
       { count: "exact" }
     )
-    .eq("sesi_satu_satu.dibuat_oleh", userId)
     .is("sesi_satu_satu.dihapus_di", null);
 
   if (filter.status) {
@@ -488,6 +572,8 @@ export async function ambilRekap(
   const { data, error } = await supabase.rpc("rekap_sesi_satu_satu", {
     p_dari: hasilValidasi.data.dari ?? null,
     p_sampai: hasilValidasi.data.sampai ?? null,
+    p_kelompok: hasilValidasi.data.kelompok || null,
+    p_unit_id: hasilValidasi.data.unit_id ?? null,
   });
 
   if (error || !data) {
@@ -513,7 +599,7 @@ export async function ambilDataFase(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -650,7 +736,7 @@ export async function saveSessionStep(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -877,9 +963,9 @@ export async function saveSessionStep(
     const kunciIsu = (row: {
       klaster: string;
       sub_isu: string;
-      ringkasan: string | null;
+      ringkasan: string;
     }) =>
-      `${row.klaster}|${row.sub_isu}|${(row.ringkasan ?? "").trim().toLowerCase()}`;
+      `${row.klaster}|${row.sub_isu}|${row.ringkasan.trim().toLowerCase()}`;
 
     const terpakai = new Set<number>();
     const untukUpdate: { id: number; isu: (typeof data.isu)[number] }[] = [];
@@ -930,7 +1016,7 @@ export async function saveSessionStep(
           urgensi: isu.urgensi,
           jalur: isu.jalur,
           izin_eskalasi: isu.izin_eskalasi,
-          ringkasan: isu.ringkasan,
+          ringkasan: isu.ringkasan.trim(),
         })
         .eq("id", idIsu);
 
@@ -948,7 +1034,7 @@ export async function saveSessionStep(
         urgensi: isu.urgensi,
         jalur: isu.jalur,
         izin_eskalasi: isu.izin_eskalasi,
-        ringkasan: isu.ringkasan,
+        ringkasan: isu.ringkasan.trim(),
       }));
 
       const { error } = await supabase.from("sesi_isu").insert(baris);
@@ -1010,7 +1096,7 @@ export async function handoverSession(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     logPeringatan("serah: sesi tidak ditemukan atau bukan milik pengguna", {
       id,
@@ -1132,7 +1218,7 @@ export async function finalizeOneOnOneSession(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -1201,7 +1287,7 @@ export async function deleteOneOnOneSession(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  const sesi = await ambilSesiMilik(id, userId);
+  const sesi = await ambilSesiAktif(id);
   if (!sesi) {
     return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
   }
@@ -1222,6 +1308,51 @@ export async function deleteOneOnOneSession(
   revalidatePath("/sesi-satu-satu");
 
   return { berhasil: true, pesan: "Sesi berhasil dihapus" };
+}
+
+/** Hapus beberapa sesi sekaligus (soft delete). Nama penutur ikut terhapus permanen. */
+export async function deleteManyOneOnOneSessions(
+  ids: number[]
+): Promise<HasilOperasi<{ jumlah: number }>> {
+  const hasilValidasi = skemaHapusBanyakSesi.safeParse(ids);
+  if (!hasilValidasi.success) {
+    return {
+      berhasil: false,
+      galat:
+        hasilValidasi.error.issues[0]?.message ??
+        "Daftar sesi yang dipilih tidak valid.",
+    };
+  }
+
+  const { punyaAkses } = await cekAksesSesi();
+  if (!punyaAkses) {
+    return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
+  }
+
+  const unikIds = Array.from(new Set(hasilValidasi.data));
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("sesi_satu_satu")
+    .update({ dihapus_di: new Date().toISOString() })
+    .in("id", unikIds)
+    .is("dihapus_di", null)
+    .select("id");
+
+  if (error) {
+    console.error("Error deleting many sesi:", error);
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const jumlah = data?.length ?? 0;
+  logInfo("hapus banyak: berhasil", { jumlah });
+  revalidatePath("/sesi-satu-satu");
+
+  return {
+    berhasil: true,
+    data: { jumlah },
+    pesan: `${jumlah} sesi berhasil dihapus`,
+  };
 }
 
 /** Perbarui tindak lanjut sebuah isu. */
@@ -1248,9 +1379,8 @@ export async function updateIssueFollowUp(
 
   const { data: isu } = await supabase
     .from("sesi_isu")
-    .select("id, sesi_satu_satu!inner(dibuat_oleh, dihapus_di)")
+    .select("id, sesi_satu_satu!inner(dihapus_di)")
     .eq("id", issueId)
-    .eq("sesi_satu_satu.dibuat_oleh", userId)
     .is("sesi_satu_satu.dihapus_di", null)
     .maybeSingle();
 
@@ -1288,13 +1418,10 @@ export async function updateIssueFollowUp(
  * ===================================================== */
 
 /**
- * Ambil seluruh data sesi untuk diekspor.
- *
- * Mengembalikan array-of-array: baris pertama berisi nama kolom,
- * baris berikutnya satu baris per sesi.
+ * Ambil seluruh data sesi untuk diekspor menjadi beberapa sheet.
  */
 export async function eksporDataSesi(): Promise<
-  HasilOperasi<(string | number)[][]>
+  HasilOperasi<HasilEksporSesi>
 > {
   const { punyaAkses } = await cekAksesSesi();
   if (!punyaAkses) {
@@ -1303,7 +1430,7 @@ export async function eksporDataSesi(): Promise<
 
   const admin = createClientAdmin();
 
-  const [hasilSesi, hasilUnit, hasilIdentitas, hasilSkor, hasilIsu] =
+  const [hasilSesi, hasilUnit, hasilProfil, hasilIdentitas, hasilSkor, hasilIsu] =
     await Promise.all([
       admin
         .from("sesi_satu_satu")
@@ -1311,17 +1438,21 @@ export async function eksporDataSesi(): Promise<
         .is("dihapus_di", null)
         .order("tanggal", { ascending: false }),
       admin.from("unit_kerja").select("id, nama, kelompok"),
+      admin.from("profil").select("id, nama"),
       admin.from("sesi_identitas").select("sesi_id, nama"),
       admin.from("sesi_skor").select("sesi_id, butir, nilai, alasan"),
       admin
         .from("sesi_isu")
-        .select("sesi_id, sub_isu, urgensi, ringkasan")
+        .select(
+          "sesi_id, klaster, sub_isu, urgensi, jalur, izin_eskalasi, ringkasan, status_tindak_lanjut, penanggung_jawab, tenggat, catatan_tindak_lanjut"
+        )
         .order("id", { ascending: true }),
     ]);
 
   const galat = [
     hasilSesi.error,
     hasilUnit.error,
+    hasilProfil.error,
     hasilIdentitas.error,
     hasilSkor.error,
     hasilIsu.error,
@@ -1334,11 +1465,13 @@ export async function eksporDataSesi(): Promise<
 
   const sesi = hasilSesi.data ?? [];
   const unit = hasilUnit.data ?? [];
+  const profil = hasilProfil.data ?? [];
   const identitas = hasilIdentitas.data ?? [];
   const skor = hasilSkor.data ?? [];
   const isu = hasilIsu.data ?? [];
 
   const petaUnit = new Map(unit.map((baris) => [baris.id, baris]));
+  const petaProfil = new Map(profil.map((baris) => [baris.id, baris.nama]));
   const petaNama = new Map(identitas.map((baris) => [baris.sesi_id, baris.nama]));
 
   const petaSkor = new Map<
@@ -1358,9 +1491,18 @@ export async function eksporDataSesi(): Promise<
   for (const baris of isu) {
     const saatIni = petaIsu.get(baris.sesi_id) ?? [];
     saatIni.push({
+      klaster: baris.klaster,
       sub_isu: baris.sub_isu,
       urgensi: baris.urgensi,
+      jalur: baris.jalur,
+      izin_eskalasi: baris.izin_eskalasi,
       ringkasan: baris.ringkasan,
+      status_tindak_lanjut: baris.status_tindak_lanjut,
+      penanggung_jawab: baris.penanggung_jawab
+        ? (petaProfil.get(baris.penanggung_jawab) ?? null)
+        : null,
+      tenggat: baris.tenggat,
+      catatan_tindak_lanjut: baris.catatan_tindak_lanjut,
     });
     petaIsu.set(baris.sesi_id, saatIni);
   }
@@ -1370,7 +1512,11 @@ export async function eksporDataSesi(): Promise<
 
     return {
       kode: baris.kode ?? "",
+      status: baris.status,
       tanggal: baris.tanggal,
+      pembuat: baris.dibuat_oleh
+        ? (petaProfil.get(baris.dibuat_oleh) ?? null)
+        : null,
       nama: petaNama.get(baris.id) ?? null,
       unit: infoUnit?.nama ?? null,
       kelompok_unit: infoUnit?.kelompok ?? null,
@@ -1403,5 +1549,11 @@ export async function eksporDataSesi(): Promise<
 
   logInfo("export: data siap", { jumlah_sesi: daftarSesi.length });
 
-  return { berhasil: true, data: barisEksporSesi(daftarSesi) };
+  return {
+    berhasil: true,
+    data: {
+      jumlahSesi: daftarSesi.length,
+      lembar: lembarEksporSesi(daftarSesi),
+    },
+  };
 }

@@ -49,7 +49,7 @@ export type IsuTindakLanjut = {
   urgensi: string;
   jalur: string;
   izin_eskalasi: string;
-  ringkasan: string | null;
+  ringkasan: string;
   status_tindak_lanjut: string;
   penanggung_jawab: string | null;
   tenggat: string | null;
@@ -181,7 +181,7 @@ export function FollowUpList({
       <Card>
         <CardHeader>
           <CardTitle>Daftar isu</CardTitle>
-          <CardDescription>{total} isu tercatat dari sesi Anda.</CardDescription>
+          <CardDescription>{total} isu tercatat dari seluruh sesi.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {daftar.length === 0 ? (
@@ -203,9 +203,7 @@ export function FollowUpList({
                       </span>
                     )}
                   </p>
-                  {item.ringkasan && (
-                    <p className="text-sm text-muted-foreground">{item.ringkasan}</p>
-                  )}
+                  <p className="text-sm text-muted-foreground">{item.ringkasan}</p>
                   <p className="text-xs text-muted-foreground">
                     {item.kode_sesi} · {item.tanggal_sesi} · Jalur {item.jalur} ·
                     Izin eskalasi {item.izin_eskalasi}

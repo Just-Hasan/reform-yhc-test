@@ -209,10 +209,13 @@ export const skemaItemIsu = z
     izin_eskalasi: z.enum(["Tidak relevan", "Ya", "Tidak"], {
       error: "Izin eskalasi wajib diisi",
     }),
-    ringkasan: teksPendek(
-      BATAS_PANJANG.intiKeluhan,
-      `Inti keluhan maksimal ${BATAS_PANJANG.intiKeluhan} karakter`
-    ),
+    ringkasan: z
+      .string()
+      .min(1, "Inti keluhan wajib diisi")
+      .max(
+        BATAS_PANJANG.intiKeluhan,
+        `Inti keluhan maksimal ${BATAS_PANJANG.intiKeluhan} karakter`
+      ),
     konfirmasi_k8_2: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
@@ -326,8 +329,15 @@ export const skemaFilterRekap = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal akhir tidak valid")
     .nullable()
     .optional(),
+  kelompok: z.string().nullable().optional(),
+  unit_id: z.coerce.number().int().positive().nullable().optional(),
 });
 
 export type FilterRekap = z.infer<typeof skemaFilterRekap>;
+
+export const skemaHapusBanyakSesi = z
+  .array(idSesi)
+  .min(1, "Pilih minimal satu sesi untuk dihapus")
+  .max(100, "Maksimal 100 sesi dapat dihapus sekaligus");
 
 export { idSesi };

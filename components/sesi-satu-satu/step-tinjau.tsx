@@ -72,8 +72,8 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
             <ul className="list-disc pl-5">
               {isuU1.map((item) => (
                 <li key={item.id}>
-                  {item.sub_isu} · {labelSubIsu(item.sub_isu)}
-                  {item.ringkasan ? ` — ${item.ringkasan}` : ""}
+                  {item.sub_isu} · {labelSubIsu(item.sub_isu)} —{" "}
+                  {item.ringkasan}
                 </li>
               ))}
             </ul>
@@ -86,8 +86,8 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
           <AlertTriangle className="size-4" />
           <AlertTitle>Isu menyangkut atasan langsung</AlertTitle>
           <AlertDescription>
-            Sesi ini ditandai berkaitan dengan atasan langsung. Tindak
-            lanjutkan perlu melibatkan atasan yang relevan.
+            Sesi ini ditandai berkaitan dengan atasan langsung. Tindak lanjutkan
+            perlu melibatkan atasan yang relevan.
           </AlertDescription>
         </Alert>
       )}
@@ -125,14 +125,11 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
           <Bagian judul="Nilai YHC">
             <ul className="space-y-1 text-sm">
               <li>
-                Paling sesuai dengan diri sendiri: {data.karyawan?.nilai_n1 ?? "-"}
+                Paling sesuai dengan diri sendiri:{" "}
+                {data.karyawan?.nilai_n1 ?? "-"}
               </li>
-              <li>
-                Masih perlu diperkuat: {data.karyawan?.nilai_n2 ?? "-"}
-              </li>
-              <li>
-                Paling terlihat hidup: {data.karyawan?.nilai_n3 ?? "-"}
-              </li>
+              <li>Masih perlu diperkuat: {data.karyawan?.nilai_n2 ?? "-"}</li>
+              <li>Paling terlihat hidup: {data.karyawan?.nilai_n3 ?? "-"}</li>
               <li>Paling kurang: {data.karyawan?.nilai_n4 ?? "-"}</li>
             </ul>
           </Bagian>
@@ -143,7 +140,7 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
             <ul className="grid gap-1 text-sm sm:grid-cols-2">
               {BUTIR_SKOR.map((butir) => {
                 const tersimpan = data.karyawan?.skor.find(
-                  (s) => s.butir === butir.code
+                  (s) => s.butir === butir.code,
                 );
                 return (
                   <li key={butir.code}>
@@ -165,10 +162,7 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
             ) : (
               <ul className="space-y-2 text-sm">
                 {isu.map((item) => (
-                  <li
-                    key={item.id}
-                    className="rounded-lg border p-3"
-                  >
+                  <li key={item.id} className="rounded-lg border p-3">
                     <p className="font-medium">
                       {item.sub_isu} · {labelSubIsu(item.sub_isu)}
                     </p>
@@ -176,9 +170,7 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
                       {KLASTER_ISU.find((k) => k.code === item.klaster)?.name ??
                         item.klaster}
                     </p>
-                    {item.ringkasan && (
-                      <p className="mt-1">{item.ringkasan}</p>
-                    )}
+                    <p className="mt-1">{item.ringkasan}</p>
                     <p className="mt-1 text-muted-foreground">
                       Urgensi {item.urgensi} · Jalur {item.jalur} · Izin
                       eskalasi {item.izin_eskalasi}
@@ -198,7 +190,13 @@ export function StepTinjau({ id, data, onSelesai }: StepTinjauProps) {
   );
 }
 
-function Bagian({ judul, children }: { judul: string; children: React.ReactNode }) {
+function Bagian({
+  judul,
+  children,
+}: {
+  judul: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">{judul}</p>
