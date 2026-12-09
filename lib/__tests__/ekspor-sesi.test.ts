@@ -122,7 +122,7 @@ describe("lembarEksporSesi", () => {
     expect(baris2[5]).toBe("Sari");
   });
 
-  it("memetakan seluruh 15 butir skor dan 4 alasan di sheet Skor & Alasan", () => {
+  it("memetakan seluruh 13 butir skor dan 4 alasan di sheet Skor & Alasan", () => {
     const skorSheet = lembar[2].baris;
     const header = skorSheet[0];
     const baris1 = skorSheet[1];

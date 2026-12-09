@@ -190,7 +190,7 @@ export function DialogDetailSesi({ sesiId, onTutup }: DialogDetailSesiProps) {
                   nilai={formatRata(rataButir(detail.skor, BUTIR_KEPUASAN))}
                 />
                 <KartuMini
-                  label="Keterlibatan (E1–E4)"
+                  label="Keterlibatan (E1–E2)"
                   nilai={formatRata(rataButir(detail.skor, BUTIR_KETERLIBATAN))}
                 />
                 <KartuMini
@@ -277,13 +277,13 @@ export function DialogDetailSesi({ sesiId, onTutup }: DialogDetailSesiProps) {
               <h3 className="font-semibold">Percakapan & Masukan</h3>
               <div className="space-y-2">
                 {PERTANYAAN_PERCAKAPAN.map((tanya, i) => {
-                  const kunci = `percakapan_${i + 1}` as keyof DetailSesi["sesi"];
+                  const kunci = tanya.kolom;
                   const isi = detail.sesi[kunci] as string | null;
                   if (!isi) return null;
                   return (
                     <div key={kunci} className="rounded-md bg-muted/30 p-2.5">
                       <p className="text-xs font-medium text-muted-foreground">
-                        {i + 1}. {tanya}
+                        {i + 1}. {tanya.teks}
                       </p>
                       <p className="mt-1 whitespace-pre-line">{isi}</p>
                     </div>

@@ -4,8 +4,8 @@
  * Excel (.xlsx) dibagi menjadi 5 sheet agar rapi dan mudah dianalisis:
  *   1. Ringkasan & eNPS     : metrik keseluruhan, eNPS, rekap per unit & kelompok
  *   2. Daftar Sesi          : 1 baris per sesi (identitas, eNPS, rata skor, nilai YHC, ringkasan isu)
- *   3. Skor & Alasan        : 15 butir skor dan alasan S1-S4 per sesi
- *   4. Percakapan & Masukan : 6 jawaban percakapan & 6 masukan per sesi
+ *   3. Skor & Alasan        : 13 butir skor dan alasan S1-S4 per sesi
+ *   4. Percakapan & Masukan : 3 jawaban percakapan & 6 masukan per sesi
  *   5. Isu & Tindak Lanjut  : 1 baris per isu lengkap dengan status & penanggung jawab
  *
  * Untuk CSV dan salin clipboard (yang hanya 1 tabel), dipakai sheet "Daftar Sesi".
@@ -223,7 +223,7 @@ function bangunSheetRingkasan(daftarSesi: DataEksporSesi[]): LembarEkspor {
       "",
     ],
     [
-      "Rata-rata Keterlibatan (E1–E4)",
+      "Rata-rata Keterlibatan (E1–E2)",
       rataDaftarSesi(sesiSelesai, BUTIR_KETERLIBATAN),
       "",
     ],
@@ -348,7 +348,7 @@ function bangunSheetDaftarSesi(daftarSesi: DataEksporSesi[]): LembarEkspor {
     "Skor eNPS (E5)",
     "Kategori eNPS",
     "Rata Kepuasan (S1–S4)",
-    "Rata Keterlibatan (E1–E4)",
+    "Rata Keterlibatan (E1–E2)",
     "Rata Aspek Kerja (A1–A6)",
     "N1 - Paling sesuai diri sendiri",
     "N2 - Masih perlu diperkuat",
@@ -464,7 +464,7 @@ function bangunSheetPercakapan(daftarSesi: DataEksporSesi[]): LembarEkspor {
     "Nama Penutur",
     "Kategori eNPS",
     ...PERTANYAAN_PERCAKAPAN.map(
-      (pertanyaan, index) => `Percakapan ${index + 1} - ${pertanyaan}`
+      (pertanyaan, index) => `Percakapan ${index + 1} - ${pertanyaan.teks}`
     ),
     "Masukan YHC - Sudah baik",
     "Masukan YHC - Perlu diperbaiki",
@@ -487,12 +487,7 @@ function bangunSheetPercakapan(daftarSesi: DataEksporSesi[]): LembarEkspor {
       sesi.unit ?? "",
       sesi.nama?.trim() ? sesi.nama : "Anonim",
       kat ? LABEL_KATEGORI_ENPS[kat] : "",
-      sesi.percakapan_1 ?? "",
-      sesi.percakapan_2 ?? "",
-      sesi.percakapan_3 ?? "",
-      sesi.percakapan_4 ?? "",
-      sesi.percakapan_5 ?? "",
-      sesi.percakapan_6 ?? "",
+      ...PERTANYAAN_PERCAKAPAN.map(({ kolom }) => sesi[kolom] ?? ""),
       sesi.masukan_yhc_baik ?? "",
       sesi.masukan_yhc_perbaiki ?? "",
       sesi.masukan_unit_baik ?? "",

@@ -15,6 +15,7 @@ import {
 } from "@/lib/schemas/sesi-satu-satu";
 import {
   LEVEL_MASUKAN,
+  PERTANYAAN_PERCAKAPAN,
   buildRecapNarrative,
   interpretasiEnps,
   kategoriEnps,
@@ -26,8 +27,8 @@ import {
 function susunPayload() {
   const isian: Record<string, string> = {};
 
-  for (let i = 1; i <= 6; i += 1) {
-    isian[`percakapan_${i}`] = "";
+  for (const { kolom } of PERTANYAAN_PERCAKAPAN) {
+    isian[kolom] = "";
   }
 
   for (const level of LEVEL_MASUKAN) {

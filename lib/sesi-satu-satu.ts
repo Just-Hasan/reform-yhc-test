@@ -22,7 +22,7 @@ export const AMBANG_SKOR_RENDAH = 6;
 export const AMBANG_SELISIH_SETA = 0.5;
 
 /** Jumlah butir skor. */
-export const JUMLAH_BUTIR_SKOR = 15;
+export const JUMLAH_BUTIR_SKOR = 13;
 
 /** Jumlah langkah pada stepper. */
 export const TOTAL_LANGKAH = 6;
@@ -165,8 +165,6 @@ export const BUTIR_SKOR: ButirSkor[] = [
   { code: "S4", label: "Kepuasan terhadap atasan langsung", group: "kepuasan", min: 1, max: 10, needsReason: true },
   { code: "E1", label: "Keterlibatan terhadap YHC secara keseluruhan", group: "keterlibatan", min: 1, max: 10, needsReason: false },
   { code: "E2", label: "Keterlibatan terhadap unit kerja", group: "keterlibatan", min: 1, max: 10, needsReason: false },
-  { code: "E3", label: "Keterlibatan dalam kepemimpinan kepala unit", group: "keterlibatan", min: 1, max: 10, needsReason: false },
-  { code: "E4", label: "Keterlibatan dalam kepemimpinan atasan langsung", group: "keterlibatan", min: 1, max: 10, needsReason: false },
   { code: "E5", label: "Kesediaan merekomendasikan YHC sebagai tempat bekerja", group: "keterlibatan", min: 0, max: 10, needsReason: false },
   { code: "A1", label: "Kejelasan pengembangan & jenjang karier", group: "aspekKerja", min: 1, max: 10, needsReason: false },
   { code: "A2", label: "Pelatihan & kesempatan belajar", group: "aspekKerja", min: 1, max: 10, needsReason: false },
@@ -178,8 +176,12 @@ export const BUTIR_SKOR: ButirSkor[] = [
 
 export const KODE_BUTIR = BUTIR_SKOR.map((b) => b.code);
 
-/** Butir yang masuk rata-rata keterlibatan (E5 tidak ikut). */
-export const BUTIR_KETERLIBATAN = ["E1", "E2", "E3", "E4"] as const;
+/**
+ * Butir yang masuk rata-rata keterlibatan (E5 tidak ikut).
+ * E3 dan E4 sudah dihapus dari instrumen; kode E5 dipertahankan agar data
+ * eNPS lama tetap terbaca.
+ */
+export const BUTIR_KETERLIBATAN = ["E1", "E2"] as const;
 
 /** Butir yang masuk rata-rata kepuasan. */
 export const BUTIR_KEPUASAN = ["S1", "S2", "S3", "S4"] as const;
@@ -207,14 +209,20 @@ export type NilaiYhc = (typeof NILAI_YHC)[number];
  * Percakapan & masukan
  * ===================================================== */
 
+/**
+ * Pertanyaan percakapan yang aktif.
+ *
+ * Pertanyaan lama no. 1, 4, dan 5 sudah dihapus. Setiap pertanyaan tetap
+ * dipetakan ke kolom aslinya (`percakapan_2`, `_3`, `_6`) agar jawaban sesi
+ * lama tidak bergeser.
+ */
 export const PERTANYAAN_PERCAKAPAN = [
-  "Sehari-hari pekerjaan Anda seperti apa?",
-  "Bagian mana yang paling Anda nikmati?",
-  "Bagian mana yang paling melelahkan atau membuat frustrasi?",
-  "Kalau butuh keputusan atau bantuan atasan, bagaimana prosesnya?",
-  "Kalau punya masukan atau keberatan, disampaikan ke mana? Pernah?",
-  "Satu hal yang kalau berubah membuat kerja Anda lebih baik?",
+  { kolom: "percakapan_2", teks: "Bagian mana yang paling Anda nikmati?" },
+  { kolom: "percakapan_3", teks: "Bagian mana yang paling melelahkan atau membuat frustrasi?" },
+  { kolom: "percakapan_6", teks: "Satu hal yang kalau berubah membuat kerja Anda lebih baik?" },
 ] as const;
+
+export type KolomPercakapan = (typeof PERTANYAAN_PERCAKAPAN)[number]["kolom"];
 
 export const LEVEL_MASUKAN = [
   { code: "yhc", label: "YHC secara keseluruhan" },
@@ -735,7 +743,7 @@ export function buildRecapNarrative(
       arah = "relatif setara";
     }
     baris.push(
-      `Rata-rata keterlibatan (E1-E4) ${formatRata(keterlibatan)} dan rata-rata kepuasan (S1-S4) ${formatRata(kepuasan)}. Selisih ${formatRata(Math.abs(gap))}: ${arah}.`
+      `Rata-rata keterlibatan (E1-E2) ${formatRata(keterlibatan)} dan rata-rata kepuasan (S1-S4) ${formatRata(kepuasan)}. Selisih ${formatRata(Math.abs(gap))}: ${arah}.`
     );
   }
 

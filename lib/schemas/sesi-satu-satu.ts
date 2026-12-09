@@ -84,7 +84,7 @@ const butirSkorSchema = z.object({
 
 type ButirSkorInput = z.infer<typeof butirSkorSchema>;
 
-/** Objek 15 butir; tiap butir wajib ada (dijawab atau dilewati eksplisit). */
+/** Objek 13 butir; tiap butir wajib ada (dijawab atau dilewati eksplisit). */
 function skemaSemuaButir() {
   const shape: Record<string, typeof butirSkorSchema> = {};
   for (const kode of KODE_BUTIR) {
@@ -141,24 +141,13 @@ export type InputLangkah3 = z.infer<typeof skemaLangkah3>;
  * Langkah 4 - Percakapan dan masukan
  * ===================================================== */
 
+/** Pertanyaan no. 1, 4, dan 5 dihapus; hanya kolom 2, 3, 6 yang diterima. */
 export const skemaLangkah4 = z.strictObject({
-  percakapan_1: teksPendek(
-    BATAS_PANJANG.percakapan,
-    `Jawaban maksimal ${BATAS_PANJANG.percakapan} karakter`
-  ),
   percakapan_2: teksPendek(
     BATAS_PANJANG.percakapan,
     `Jawaban maksimal ${BATAS_PANJANG.percakapan} karakter`
   ),
   percakapan_3: teksPendek(
-    BATAS_PANJANG.percakapan,
-    `Jawaban maksimal ${BATAS_PANJANG.percakapan} karakter`
-  ),
-  percakapan_4: teksPendek(
-    BATAS_PANJANG.percakapan,
-    `Jawaban maksimal ${BATAS_PANJANG.percakapan} karakter`
-  ),
-  percakapan_5: teksPendek(
     BATAS_PANJANG.percakapan,
     `Jawaban maksimal ${BATAS_PANJANG.percakapan} karakter`
   ),
