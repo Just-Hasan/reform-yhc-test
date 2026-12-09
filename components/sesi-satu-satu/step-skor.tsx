@@ -3,7 +3,7 @@
 /**
  * Langkah 2 - Skor.
  *
- * 15 butir penilaian. Butir S1-S4 wajib disertai alasan.
+ * 13 butir penilaian. Butir S1-S4 wajib disertai alasan.
  *
  * Isian tidak hilang saat berpindah tab: komponen tetap ter-mount
  * selama fase karyawan berjalan, jadi skor yang sudah dipilih tetap

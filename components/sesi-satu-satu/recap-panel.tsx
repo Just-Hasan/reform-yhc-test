@@ -315,7 +315,7 @@ export function RecapPanel({
             <Statistik
               judul="Rata-rata keterlibatan"
               nilai={formatRata(ringkasan.rata_keterlibatan)}
-              keterangan="Butir E1–E4"
+              keterangan="Butir E1–E2"
             />
             <Statistik
               judul="Aspek kerja & U1"

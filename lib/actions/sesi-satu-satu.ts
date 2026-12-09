@@ -910,11 +910,8 @@ export async function saveSessionStep(
     const { error } = await supabase
       .from("sesi_satu_satu")
       .update({
-        percakapan_1: data.percakapan_1,
         percakapan_2: data.percakapan_2,
         percakapan_3: data.percakapan_3,
-        percakapan_4: data.percakapan_4,
-        percakapan_5: data.percakapan_5,
         percakapan_6: data.percakapan_6,
         masukan_yhc_baik: data.masukan_yhc_baik,
         masukan_yhc_perbaiki: data.masukan_yhc_perbaiki,
@@ -1164,7 +1161,8 @@ export async function handoverSession(
     const { count } = await supabase
       .from("sesi_skor")
       .select("sesi_id", { count: "exact", head: true })
-      .eq("sesi_id", id);
+      .eq("sesi_id", id)
+      .in("butir", KODE_BUTIR);
 
     if (!count || count < KODE_BUTIR.length) {
       logPeringatan("serah ke pemandu ditolak: skor belum lengkap", {
@@ -1244,7 +1242,8 @@ export async function finalizeOneOnOneSession(
   const { count } = await supabase
     .from("sesi_skor")
     .select("sesi_id", { count: "exact", head: true })
-    .eq("sesi_id", id);
+    .eq("sesi_id", id)
+    .in("butir", KODE_BUTIR);
 
   if (!count || count < KODE_BUTIR.length) {
     return {

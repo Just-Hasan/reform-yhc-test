@@ -3,7 +3,7 @@
 /**
  * Langkah 4 - Percakapan & masukan.
  *
- * Enam pertanyaan percakapan dan masukan pada tiga level (YHC, unit kerja,
+ * Tiga pertanyaan percakapan dan masukan pada tiga level (YHC, unit kerja,
  * atasan langsung) untuk hal yang sudah baik dan yang perlu diperbaiki.
  */
 
@@ -60,8 +60,8 @@ export function StepPercakapan({
     if (!data) return;
     const sumber = data as unknown as Record<string, string | null>;
     const baru: Record<string, string> = {};
-    for (let i = 1; i <= PERTANYAAN_PERCAKAPAN.length; i += 1) {
-      baru[`percakapan_${i}`] = sumber[`percakapan_${i}`] ?? "";
+    for (const { kolom } of PERTANYAAN_PERCAKAPAN) {
+      baru[kolom] = sumber[kolom] ?? "";
     }
     setJawaban(baru);
 
@@ -133,11 +133,11 @@ export function StepPercakapan({
         </CardHeader>
         <CardContent className="space-y-6">
           {PERTANYAAN_PERCAKAPAN.map((pertanyaan, index) => {
-            const kunci = `percakapan_${index + 1}`;
+            const kunci = pertanyaan.kolom;
             return (
               <Field key={kunci}>
                 <FieldLabel>
-                  {index + 1}. {pertanyaan}
+                  {index + 1}. {pertanyaan.teks}
                 </FieldLabel>
                 <Textarea
                   rows={4}
