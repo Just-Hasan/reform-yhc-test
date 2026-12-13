@@ -1,14 +1,18 @@
 "use client";
 
 /**
- * Form untuk membuat/mengubah lowongan
- * Menggunakan textarea biasa (tanpa Tiptap)
+ * Form untuk membuat/mengubah lowongan kerja.
+ *
+ * - Mendukung mode halaman penuh maupun embedded di dalam Slide-Over Sheet.
+ * - Menggunakan render label eksplisit pada Base UI SelectValue.
+ * - Mendukung Simpan Draft dan Terbitkan Langsung (bahkan untuk lowongan baru,
+ *   tanpa pernah membuat draft hantu "Lowongan Baru").
  */
 
-import { useState, useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Save, Send } from "lucide-react";
+import { ArrowLeft, Loader2, Save, Send } from "lucide-react";
 import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,24 +29,58 @@ import {
 import { SaranUnit } from "./saran-unit";
 import {
   createJobPosting,
-  updateJobPosting,
   publishJobPosting,
+  updateJobPosting,
 } from "@/lib/actions/rekrutmen";
 import { toast } from "sonner";
-import type { JobPostingDomain } from "@/lib/mappers/job-posting.mapper";
+import {
+  labelJenisKontrak,
+  labelModelKerja,
+  labelTingkatPengalaman,
+  type JobPostingDomain,
+} from "@/lib/mappers/job-posting.mapper";
 import type { JobPostingInput } from "@/lib/schemas/rekrutmen";
+
+const OPSI_KONTRAK = [
+  { value: "full_time", label: labelJenisKontrak.full_time },
+  { value: "part_time", label: labelJenisKontrak.part_time },
+  { value: "kontrak", label: labelJenisKontrak.kontrak },
+  { value: "magang", label: labelJenisKontrak.magang },
+] as const;
+
+const OPSI_MODEL = [
+  { value: "wfo", label: labelModelKerja.wfo },
+  { value: "wfh", label: labelModelKerja.wfh },
+  { value: "hybrid", label: labelModelKerja.hybrid },
+] as const;
+
+const OPSI_TINGKAT = [
+  { value: "entry", label: labelTingkatPengalaman.entry },
+  { value: "associate", label: labelTingkatPengalaman.associate },
+  { value: "mid_senior", label: labelTingkatPengalaman.mid_senior },
+  { value: "direktur", label: labelTingkatPengalaman.direktur },
+] as const;
 
 interface FormLowonganProps {
   lowongan?: JobPostingDomain;
   isNew?: boolean;
+  embedded?: boolean;
+  onSuccess?: (id?: number) => void;
+  onCancel?: () => void;
 }
 
-export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
+export function FormLowongan({
+  lowongan,
+  isNew = !lowongan,
+  embedded = false,
+  onSuccess,
+  onCancel,
+}: FormLowonganProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const isFirstRender = useRef(true);
 
-  // Form state
   const [judul, setJudul] = useState(lowongan?.judul ?? "");
   const [unit, setUnit] = useState<string | null>(lowongan?.unit ?? null);
   const [jenisKontrak, setJenisKontrak] = useState<string | null>(
@@ -56,160 +94,229 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
   );
   const [lokasi, setLokasi] = useState(lowongan?.lokasi ?? "");
   const [gajiMin, setGajiMin] = useState(lowongan?.gajiMin?.toString() ?? "");
-  const [gajiMaks, setGajiMaks] = useState(lowongan?.gajiMaks?.toString() ?? "");
+  const [gajiMaks, setGajiMaks] = useState(
+    lowongan?.gajiMaks?.toString() ?? ""
+  );
   const [tampilkanGaji, setTampilkanGaji] = useState(
     lowongan?.tampilkanGaji ?? false
   );
   const [deskripsi, setDeskripsi] = useState<string>(
-    typeof lowongan?.deskripsiJson === "string" ? (lowongan.deskripsiJson as string) : ""
+    typeof lowongan?.deskripsiJson === "string" ? lowongan.deskripsiJson : ""
   );
   const [persyaratan, setPersyaratan] = useState<string>(
-    typeof lowongan?.persyaratanJson === "string" ? (lowongan.persyaratanJson as string) : ""
+    typeof lowongan?.persyaratanJson === "string"
+      ? lowongan.persyaratanJson
+      : ""
   );
-  const [tanggalRequisisi, setTanggalRequisisi] = useState(lowongan?.tanggalRequisisiDisetujui ?? "");
-  const [jumlahPosisi, setJumlahPosisi] = useState(lowongan?.jumlahPosisi?.toString() ?? "1");
-  const [berakhirPada, setBerakhirPada] = useState(lowongan?.berakhirPada ?? "");
+  const [tanggalRequisisi, setTanggalRequisisi] = useState(
+    lowongan?.tanggalRequisisiDisetujui ?? ""
+  );
+  const [jumlahPosisi, setJumlahPosisi] = useState(
+    lowongan?.jumlahPosisi?.toString() ?? "1"
+  );
+  const [berakhirPada, setBerakhirPada] = useState(
+    lowongan?.berakhirPada ?? ""
+  );
 
-  // Dirty state untuk warning
   const [isDirty, setIsDirty] = useState(false);
 
-  // Track dirty state
   useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
     setIsDirty(true);
-  }, [judul, unit, jenisKontrak, modelKerja, tingkatPengalaman, lokasi, gajiMin, gajiMaks, tampilkanGaji, deskripsi, persyaratan, tanggalRequisisi, jumlahPosisi, berakhirPada]);
+  }, [
+    judul,
+    unit,
+    jenisKontrak,
+    modelKerja,
+    tingkatPengalaman,
+    lokasi,
+    gajiMin,
+    gajiMaks,
+    tampilkanGaji,
+    deskripsi,
+    persyaratan,
+    tanggalRequisisi,
+    jumlahPosisi,
+    berakhirPada,
+  ]);
 
-  // Warning saat meninggalkan halaman
   useEffect(() => {
+    if (embedded) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirty) {
-        e.preventDefault();
-      }
+      if (isDirty) e.preventDefault();
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [isDirty]);
+  }, [embedded, isDirty]);
 
-  // Format currency
   const formatRupiah = (value: string) => {
     const num = parseInt(value.replace(/\D/g, ""), 10);
     if (isNaN(num)) return "";
     return new Intl.NumberFormat("id-ID").format(num);
   };
 
-  // Parse rupiah
-  const parseRupiah = (value: string) => {
-    return value.replace(/\D/g, "");
-  };
+  const parseRupiah = (value: string) => value.replace(/\D/g, "");
 
-  // Build input object
-  const buildInput = (): JobPostingInput => ({
-    judul: judul.trim(),
-    unit: unit?.trim() || null,
-    jenisKontrak: jenisKontrak as JobPostingInput["jenisKontrak"],
-    modelKerja: modelKerja as JobPostingInput["modelKerja"],
-    tingkatPengalaman: tingkatPengalaman as JobPostingInput["tingkatPengalaman"],
-    lokasi: lokasi.trim() || null,
-    gajiMin: gajiMin ? parseInt(parseRupiah(gajiMin), 10) : null,
-    gajiMaks: gajiMaks ? parseInt(parseRupiah(gajiMaks), 10) : null,
-    tampilkanGaji,
-    deskripsiJson: deskripsi || null,
-    persyaratanJson: persyaratan || null,
-    tanggalRequisisiDisetujui: tanggalRequisisi || null,
-    jumlahPosisi: parseInt(jumlahPosisi, 10) || 1,
-    berakhirPada: berakhirPada || null,
-  });
+  const buildInput = useCallback(
+    (): JobPostingInput => ({
+      judul: judul.trim(),
+      unit: unit?.trim() || null,
+      jenisKontrak: (jenisKontrak || null) as JobPostingInput["jenisKontrak"],
+      modelKerja: (modelKerja || null) as JobPostingInput["modelKerja"],
+      tingkatPengalaman: (tingkatPengalaman ||
+        null) as JobPostingInput["tingkatPengalaman"],
+      lokasi: lokasi.trim() || null,
+      gajiMin: gajiMin ? parseInt(parseRupiah(gajiMin), 10) : null,
+      gajiMaks: gajiMaks ? parseInt(parseRupiah(gajiMaks), 10) : null,
+      tampilkanGaji,
+      deskripsiJson: deskripsi.trim() || null,
+      persyaratanJson: persyaratan.trim() || null,
+      tanggalRequisisiDisetujui: tanggalRequisisi || null,
+      jumlahPosisi: parseInt(jumlahPosisi, 10) || 1,
+      berakhirPada: berakhirPada || null,
+    }),
+    [
+      berakhirPada,
+      deskripsi,
+      gajiMaks,
+      gajiMin,
+      jenisKontrak,
+      judul,
+      jumlahPosisi,
+      lokasi,
+      modelKerja,
+      persyaratan,
+      tampilkanGaji,
+      tanggalRequisisi,
+      tingkatPengalaman,
+      unit,
+    ]
+  );
 
-  // Validasi client-side
-  const validate = (input: JobPostingInput): Record<string, string> => {
+  const validate = (
+    input: JobPostingInput,
+    untukTerbit = false
+  ): Record<string, string> => {
     const errs: Record<string, string> = {};
 
     if (!input.judul?.trim()) {
-      errs.judul = "Judul wajib diisi";
+      errs.judul = "Judul posisi wajib diisi";
     }
-
     if (input.gajiMaks && !input.gajiMin) {
       errs.gajiMin = "Gaji minimum wajib diisi jika gaji maksimum terisi";
     }
-
     if (input.gajiMin && input.gajiMaks && input.gajiMaks < input.gajiMin) {
-      errs.gajiMaks = "Gaji maksimum harus >= gaji minimum";
+      errs.gajiMaks = "Gaji maksimum harus ≥ gaji minimum";
+    }
+
+    if (untukTerbit) {
+      if (!input.jenisKontrak) errs.jenisKontrak = "Wajib dipilih untuk terbit";
+      if (!input.modelKerja) errs.modelKerja = "Wajib dipilih untuk terbit";
+      if (!input.tingkatPengalaman)
+        errs.tingkatPengalaman = "Wajib dipilih untuk terbit";
+      if (!input.lokasi) errs.lokasi = "Lokasi wajib diisi untuk terbit";
+      if (!input.deskripsiJson)
+        errs.deskripsiJson = "Deskripsi wajib diisi untuk terbit";
+      if (!input.persyaratanJson)
+        errs.persyaratanJson = "Persyaratan wajib diisi untuk terbit";
     }
 
     return errs;
   };
 
-  // Handle simpan draft
+  const selesaiSukses = useCallback(
+    (id?: number) => {
+      setIsDirty(false);
+      if (onSuccess) {
+        onSuccess(id);
+        router.refresh();
+      } else if (id) {
+        router.push(`/rekrutmen/lowongan/${id}`);
+        router.refresh();
+      } else {
+        router.push("/rekrutmen/lowongan");
+        router.refresh();
+      }
+    },
+    [onSuccess, router]
+  );
+
   const handleSimpanDraft = useCallback(async () => {
     setIsLoading(true);
     setErrors({});
 
     const input = buildInput();
-    const validationErrors = validate(input);
+    const validationErrors = validate(input, false);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
+      toast.error("Periksa kembali isian yang masih kurang");
       setIsLoading(false);
       return;
     }
 
-    let hasil;
-    if (isNew) {
-      hasil = await createJobPosting(input);
-    } else if (lowongan) {
-      hasil = await updateJobPosting(lowongan.id, input);
-    } else {
+    const hasil = isNew
+      ? await createJobPosting(input)
+      : lowongan
+        ? await updateJobPosting(lowongan.id, input)
+        : null;
+
+    if (!hasil) {
       toast.error("Terjadi kesalahan");
       setIsLoading(false);
       return;
     }
 
     if (hasil.berhasil) {
-      toast.success("Lowongan berhasil disimpan");
-      setIsDirty(false);
-      if (isNew && hasil.data) {
-        const data = hasil.data as { id: number };
-        router.push(`/rekrutmen/lowongan/${data.id}`);
-      } else if (lowongan) {
-        router.push(`/rekrutmen/lowongan/${lowongan.id}`);
-      } else {
-        router.push("/rekrutmen/lowongan");
-      }
+      toast.success(
+        isNew ? "Lowongan disimpan sebagai draft" : "Perubahan lowongan disimpan"
+      );
+      const idHasil =
+        (hasil.data as { id?: number } | undefined)?.id ?? lowongan?.id;
+      selesaiSukses(idHasil);
     } else {
-      if (hasil.detail) {
-        setErrors(hasil.detail);
-        toast.error(hasil.galat);
-      } else {
-        toast.error(hasil.galat);
-      }
+      if (hasil.detail) setErrors(hasil.detail);
+      toast.error(hasil.galat);
     }
     setIsLoading(false);
-  }, [buildInput, isNew, lowongan, router]);
+  }, [buildInput, isNew, lowongan, selesaiSukses]);
 
-  // Handle terbit
   const handleTerbit = useCallback(async () => {
     setIsLoading(true);
     setErrors({});
 
     const input = buildInput();
-    const validationErrors = validate(input);
+    const validationErrors = validate(input, true);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
-      toast.error("Lengkapi semua data yang diperlukan");
+      toast.error("Lengkapi semua kolom wajib sebelum menerbitkan lowongan");
       setIsLoading(false);
       return;
     }
 
-    if (!lowongan) {
-      toast.error("Terjadi kesalahan");
-      setIsLoading(false);
-      return;
+    let targetId = lowongan?.id;
+
+    // Jika lowongan baru, buat dulu lalu langsung terbitkan
+    if (isNew || !targetId) {
+      const buatHasil = await createJobPosting(input);
+      if (!buatHasil.berhasil || !buatHasil.data?.id) {
+        if (!buatHasil.berhasil && buatHasil.detail) setErrors(buatHasil.detail);
+        toast.error(
+          buatHasil.berhasil ? "Gagal membuat lowongan" : buatHasil.galat
+        );
+        setIsLoading(false);
+        return;
+      }
+      targetId = buatHasil.data.id;
     }
 
-    const hasil = await publishJobPosting(lowongan.id, input);
+    const hasil = await publishJobPosting(targetId, input);
 
     if (hasil.berhasil) {
-      toast.success("Lowongan berhasil diterbitkan");
-      setIsDirty(false);
-      router.push(`/rekrutmen/lowongan/${lowongan.id}`);
+      toast.success("Lowongan berhasil diterbitkan ke halaman Karir");
+      selesaiSukses(targetId);
     } else {
       if (hasil.detail) {
         setErrors(hasil.detail);
@@ -221,52 +328,61 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
       }
     }
     setIsLoading(false);
-  }, [buildInput, lowongan, router]);
+  }, [buildInput, isNew, lowongan?.id, selesaiSukses]);
 
-  // Status terbit untuk tombol
-  const isTerbit = lowongan?.status === "terbit" || lowongan?.status === "ditutup";
+  const isTerbit =
+    lowongan?.status === "terbit" || lowongan?.status === "ditutup";
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex items-center gap-4">
-        <Button
-          variant="outline"
-          size="icon"
-          nativeButton={false}
-          render={<Link href="/rekrutmen/lowongan" />}
-        >
-          <ArrowLeft className="size-4" />
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold">
-            {isNew ? "Lowongan Baru" : "Ubah Lowongan"}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {isNew
-              ? "Buat lowongan kerja baru"
-              : `Edit lowongan: ${lowongan?.judul}`}
-          </p>
+    <div className="space-y-6">
+      {/* Header halaman penuh (disembunyikan saat embedded di dalam Sheet) */}
+      {!embedded && (
+        <div className="flex items-center gap-4">
+          <Button
+            variant="outline"
+            size="icon"
+            nativeButton={false}
+            render={<Link href="/rekrutmen/lowongan" />}
+          >
+            <ArrowLeft className="size-4" />
+          </Button>
+          <div>
+            <h1 className="text-2xl font-bold">
+              {isNew ? "Lowongan Baru" : "Ubah Lowongan"}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {isNew
+                ? "Isi detail posisi lalu simpan sebagai draft atau terbitkan langsung."
+                : `Memperbarui posisi: ${lowongan?.judul}`}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Form */}
-      <div className="space-y-8 max-w-4xl">
-        {/* Section: Informasi Dasar */}
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Informasi Dasar</h2>
+      {/* Form Sections */}
+      <div className={embedded ? "space-y-6" : "max-w-4xl space-y-6"}>
+        {/* 1. Informasi Posisi */}
+        <section className="space-y-4 rounded-xl border bg-card p-5">
+          <div>
+            <h2 className="text-sm font-semibold">Informasi Posisi</h2>
+            <p className="text-xs text-muted-foreground">
+              Judul dan unit kerja yang membuka posisi ini.
+            </p>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <FieldLabel htmlFor="judul">Judul Posisi *</FieldLabel>
+              <FieldLabel htmlFor="judul">
+                Judul Posisi <span className="text-destructive">*</span>
+              </FieldLabel>
               <Input
                 id="judul"
                 value={judul}
                 onChange={(e) => setJudul(e.target.value)}
-                placeholder="Contoh: Frontend Developer"
+                placeholder="Contoh: Staf Human Capital"
                 aria-invalid={!!errors.judul}
               />
               {errors.judul && (
-                <p className="text-sm text-destructive">{errors.judul}</p>
+                <p className="text-xs text-destructive">{errors.judul}</p>
               )}
             </div>
 
@@ -279,61 +395,105 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
           </div>
         </section>
 
-        {/* Section: Kontrak */}
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Kontrak</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 2. Detail Kontrak & Penempatan */}
+        <section className="space-y-4 rounded-xl border bg-card p-5">
+          <div>
+            <h2 className="text-sm font-semibold">Kontrak & Penempatan</h2>
+            <p className="text-xs text-muted-foreground">
+              Pengaturan jenis kontrak, model kerja, level pengalaman, dan jumlah posisi.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <FieldLabel htmlFor="jenisKontrak">Jenis Kontrak</FieldLabel>
               <Select
                 value={jenisKontrak ?? ""}
-                onValueChange={setJenisKontrak}
+                onValueChange={(v) => setJenisKontrak(v || null)}
               >
-                <SelectTrigger id="jenisKontrak">
-                  <SelectValue placeholder="Pilih..." />
+                <SelectTrigger id="jenisKontrak" className="w-full">
+                  <SelectValue>
+                    {(val: string | null) =>
+                      val
+                        ? (labelJenisKontrak[
+                            val as keyof typeof labelJenisKontrak
+                          ] ?? val)
+                        : "Pilih jenis kontrak"
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="full_time">Penuh Waktu</SelectItem>
-                  <SelectItem value="part_time">Paruh Waktu</SelectItem>
-                  <SelectItem value="kontrak">Kontrak</SelectItem>
-                  <SelectItem value="magang">Magang</SelectItem>
+                  {OPSI_KONTRAK.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              {errors.jenisKontrak && (
+                <p className="text-xs text-destructive">{errors.jenisKontrak}</p>
+              )}
             </div>
 
             <div className="space-y-2">
               <FieldLabel htmlFor="modelKerja">Model Kerja</FieldLabel>
               <Select
                 value={modelKerja ?? ""}
-                onValueChange={setModelKerja}
+                onValueChange={(v) => setModelKerja(v || null)}
               >
-                <SelectTrigger id="modelKerja">
-                  <SelectValue placeholder="Pilih..." />
+                <SelectTrigger id="modelKerja" className="w-full">
+                  <SelectValue>
+                    {(val: string | null) =>
+                      val
+                        ? (labelModelKerja[
+                            val as keyof typeof labelModelKerja
+                          ] ?? val)
+                        : "Pilih model kerja"
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="wfo">WFO</SelectItem>
-                  <SelectItem value="wfh">WFH</SelectItem>
-                  <SelectItem value="hybrid">Hybrid</SelectItem>
+                  {OPSI_MODEL.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              {errors.modelKerja && (
+                <p className="text-xs text-destructive">{errors.modelKerja}</p>
+              )}
             </div>
 
             <div className="space-y-2">
-              <FieldLabel htmlFor="tingkat">Tingkat</FieldLabel>
+              <FieldLabel htmlFor="tingkat">Tingkat Pengalaman</FieldLabel>
               <Select
                 value={tingkatPengalaman ?? ""}
-                onValueChange={setTingkatPengalaman}
+                onValueChange={(v) => setTingkatPengalaman(v || null)}
               >
-                <SelectTrigger id="tingkat">
-                  <SelectValue placeholder="Pilih..." />
+                <SelectTrigger id="tingkat" className="w-full">
+                  <SelectValue>
+                    {(val: string | null) =>
+                      val
+                        ? (labelTingkatPengalaman[
+                            val as keyof typeof labelTingkatPengalaman
+                          ] ?? val)
+                        : "Pilih tingkat pengalaman"
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="entry">Entry Level</SelectItem>
-                  <SelectItem value="associate">Associate</SelectItem>
-                  <SelectItem value="mid_senior">Mid-Senior</SelectItem>
-                  <SelectItem value="direktur">Directeur</SelectItem>
+                  {OPSI_TINGKAT.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              {errors.tingkatPengalaman && (
+                <p className="text-xs text-destructive">
+                  {errors.tingkatPengalaman}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -346,25 +506,47 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
                 onChange={(e) => setJumlahPosisi(e.target.value)}
               />
             </div>
-          </div>
-        </section>
 
-        {/* Section: Lokasi dan Gaji */}
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Lokasi dan Gaji</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-2 lg:col-span-2">
-              <FieldLabel htmlFor="lokasi">Lokasi</FieldLabel>
+            <div className="space-y-2 sm:col-span-2">
+              <FieldLabel htmlFor="lokasi">Lokasi Penempatan</FieldLabel>
               <Input
                 id="lokasi"
                 value={lokasi}
                 onChange={(e) => setLokasi(e.target.value)}
-                placeholder="Contoh: Banjarmasin"
+                placeholder="Contoh: Banjarmasin, Kalimantan Selatan"
+                aria-invalid={!!errors.lokasi}
               />
+              {errors.lokasi && (
+                <p className="text-xs text-destructive">{errors.lokasi}</p>
+              )}
             </div>
+          </div>
+        </section>
 
+        {/* 3. Kompensasi */}
+        <section className="space-y-4 rounded-xl border bg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Rentang Gaji (Opsional)</h2>
+              <p className="text-xs text-muted-foreground">
+                Atur kisaran gaji dan visibilitasnya di halaman Karir.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="tampilkanGaji"
+                checked={tampilkanGaji}
+                onCheckedChange={setTampilkanGaji}
+              />
+              <FieldLabel htmlFor="tampilkanGaji" className="mb-0 text-xs">
+                Tampilkan ke publik
+              </FieldLabel>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <FieldLabel htmlFor="gajiMin">Gaji Minimum</FieldLabel>
+              <FieldLabel htmlFor="gajiMin">Gaji Minimum (Rp)</FieldLabel>
               <Input
                 id="gajiMin"
                 value={formatRupiah(gajiMin)}
@@ -373,12 +555,12 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
                 aria-invalid={!!errors.gajiMin}
               />
               {errors.gajiMin && (
-                <p className="text-sm text-destructive">{errors.gajiMin}</p>
+                <p className="text-xs text-destructive">{errors.gajiMin}</p>
               )}
             </div>
 
             <div className="space-y-2">
-              <FieldLabel htmlFor="gajiMaks">Gaji Maksimum</FieldLabel>
+              <FieldLabel htmlFor="gajiMaks">Gaji Maksimum (Rp)</FieldLabel>
               <Input
                 id="gajiMaks"
                 value={formatRupiah(gajiMaks)}
@@ -387,54 +569,65 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
                 aria-invalid={!!errors.gajiMaks}
               />
               {errors.gajiMaks && (
-                <p className="text-sm text-destructive">{errors.gajiMaks}</p>
+                <p className="text-xs text-destructive">{errors.gajiMaks}</p>
               )}
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            <Switch
-              id="tampilkanGaji"
-              checked={tampilkanGaji}
-              onCheckedChange={setTampilkanGaji}
-            />
-            <FieldLabel htmlFor="tampilkanGaji" className="mb-0">
-              Tampilkan gaji ke publik
-            </FieldLabel>
-          </div>
         </section>
 
-        {/* Section: Isi Lowongan */}
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Isi Lowongan</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+        {/* 4. Deskripsi & Persyaratan */}
+        <section className="space-y-4 rounded-xl border bg-card p-5">
+          <div>
+            <h2 className="text-sm font-semibold">Deskripsi & Persyaratan</h2>
+            <p className="text-xs text-muted-foreground">
+              Tulis tanggung jawab utama dan kualifikasi kandidat secara jelas.
+            </p>
+          </div>
+          <div className="space-y-4">
             <div className="space-y-2">
-              <FieldLabel htmlFor="deskripsi">Deskripsi Lowongan</FieldLabel>
+              <FieldLabel htmlFor="deskripsi">Deskripsi Pekerjaan</FieldLabel>
               <Textarea
                 id="deskripsi"
                 value={deskripsi}
                 onChange={(e) => setDeskripsi(e.target.value)}
-                placeholder="Ketik deskripsi lowongan..."
-                rows={6}
+                placeholder="Jelaskan peran, ruang lingkup kerja, dan tanggung jawab utama..."
+                rows={5}
+                aria-invalid={!!errors.deskripsiJson}
               />
+              {errors.deskripsiJson && (
+                <p className="text-xs text-destructive">
+                  {errors.deskripsiJson}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
-              <FieldLabel htmlFor="persyaratan">Persyaratan</FieldLabel>
+              <FieldLabel htmlFor="persyaratan">Persyaratan Kandidat</FieldLabel>
               <Textarea
                 id="persyaratan"
                 value={persyaratan}
                 onChange={(e) => setPersyaratan(e.target.value)}
-                placeholder="Ketik persyaratan lowongan..."
-                rows={6}
+                placeholder="Cantumkan pendidikan, pengalaman, dan keahlian yang dibutuhkan..."
+                rows={5}
+                aria-invalid={!!errors.persyaratanJson}
               />
+              {errors.persyaratanJson && (
+                <p className="text-xs text-destructive">
+                  {errors.persyaratanJson}
+                </p>
+              )}
             </div>
           </div>
         </section>
 
-        {/* Section: Pengaturan */}
-        <section className="space-y-4">
-          <h2 className="text-lg font-semibold">Pengaturan</h2>
+        {/* 5. Jadwal & Metrik Rekrutmen */}
+        <section className="space-y-4 rounded-xl border bg-card p-5">
+          <div>
+            <h2 className="text-sm font-semibold">Jadwal & Requisisi</h2>
+            <p className="text-xs text-muted-foreground">
+              Tanggal requisisi dipakai untuk menghitung metrik Time to Fill.
+            </p>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <FieldLabel htmlFor="tanggalRequisisi">
@@ -450,7 +643,7 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
             </div>
 
             <div className="space-y-2">
-              <FieldLabel htmlFor="berakhirPada">Berakhir Pada</FieldLabel>
+              <FieldLabel htmlFor="berakhirPada">Batas Lamaran</FieldLabel>
               <Input
                 id="berakhirPada"
                 type="date"
@@ -463,24 +656,37 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
         </section>
 
         {/* Actions */}
-        <div className="flex justify-end gap-2 pt-4 border-t">
+        <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
           <Button
+            type="button"
             variant="outline"
-            onClick={() => router.push("/rekrutmen/lowongan")}
+            disabled={isLoading}
+            onClick={() =>
+              onCancel ? onCancel() : router.push("/rekrutmen/lowongan")
+            }
           >
             Batal
           </Button>
           <Button
+            type="button"
             variant="outline"
             onClick={handleSimpanDraft}
             disabled={isLoading}
           >
-            <Save className="size-4 mr-2" />
-            Simpan Draft
+            {isLoading ? (
+              <Loader2 className="mr-2 size-4 animate-spin" />
+            ) : (
+              <Save className="mr-2 size-4" />
+            )}
+            {isTerbit ? "Simpan Perubahan" : "Simpan Draft"}
           </Button>
           {!isTerbit && (
-            <Button onClick={handleTerbit} disabled={isLoading}>
-              <Send className="size-4 mr-2" />
+            <Button type="button" onClick={handleTerbit} disabled={isLoading}>
+              {isLoading ? (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              ) : (
+                <Send className="mr-2 size-4" />
+              )}
               Terbitkan
             </Button>
           )}

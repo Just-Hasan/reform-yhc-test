@@ -9,21 +9,18 @@ import { Button } from "@/components/ui/button";
 import { CheckCircle, Clock } from "lucide-react";
 import { ambilAntreanPersetujuan } from "@/lib/supabase/queries/pekerjaan";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { adalahSuperAdminAtauHcm } from "@/lib/supabase/profil";
 import { redirect } from "next/navigation";
 
 export default async function HalamanPersetujuan() {
-  // Cek apakah user adalah HCM atau Super Admin
-  const isHcmAtauAdmin = await adalahSuperAdminAtauHcm();
+  const profil = await ambilProfilSaya();
+  const isHcmAtauAdmin =
+    profil?.peran === "super_admin" || profil?.peran === "hcm";
 
   if (!isHcmAtauAdmin) {
     redirect("/pekerjaan");
   }
 
-  const [antrean, profil] = await Promise.all([
-    ambilAntreanPersetujuan(),
-    ambilProfilSaya(),
-  ]);
+  const antrean = await ambilAntreanPersetujuan();
 
   return (
       <div className="p-6 space-y-6">

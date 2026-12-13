@@ -234,6 +234,7 @@ export async function updatePekerjaan(
   if (data.nama !== undefined) updateData.nama = data.nama;
   if (data.keterangan !== undefined) updateData.keterangan = data.keterangan;
   if (data.tanggal !== undefined) updateData.tanggal = data.tanggal;
+  if (data.tanggalSelesai !== undefined) updateData.tanggal_selesai = data.tanggalSelesai;
   if (data.privat !== undefined) updateData.privat = data.privat;
   if (data.hasil !== undefined) updateData.hasil = data.hasil;
   if (data.alasan !== undefined) updateData.alasan = data.alasan;
@@ -243,20 +244,49 @@ export async function updatePekerjaan(
   if (data.pihakKolaborator !== undefined) updateData.pihak_kolaborator = data.pihakKolaborator;
   if (data.lingkup !== undefined) updateData.lingkup = data.lingkup;
 
-  const { error } = await supabase
-    .from("pekerjaan")
-    .update(updateData)
-    .eq("id", id);
+  if (Object.keys(updateData).length > 0) {
+    const { error } = await supabase
+      .from("pekerjaan")
+      .update(updateData)
+      .eq("id", id);
 
-  if (error) {
-    return {
-      berhasil: false,
-      galat: `Gagal mengupdate pekerjaan: ${error.message}`,
-    };
+    if (error) {
+      return {
+        berhasil: false,
+        galat: `Gagal mengupdate pekerjaan: ${error.message}`,
+      };
+    }
+  }
+
+  // Sinkronkan kategori jika dikirim
+  if (data.kategoriIds !== undefined) {
+    await supabase.from("pekerjaan_kategori").delete().eq("pekerjaan_id", id);
+    if (data.kategoriIds.length > 0) {
+      await supabase.from("pekerjaan_kategori").insert(
+        data.kategoriIds.map((kategoriId) => ({
+          pekerjaan_id: id,
+          kategori_id: kategoriId,
+        }))
+      );
+    }
+  }
+
+  // Sinkronkan kolaborator jika dikirim
+  if (data.kolaboratorIds !== undefined) {
+    await supabase.from("pekerjaan_kolaborator").delete().eq("pekerjaan_id", id);
+    if (data.kolaboratorIds.length > 0) {
+      await supabase.from("pekerjaan_kolaborator").insert(
+        data.kolaboratorIds.map((profilId) => ({
+          pekerjaan_id: id,
+          profil_id: profilId,
+        }))
+      );
+    }
   }
 
   revalidatePath("/pekerjaan");
   revalidatePath(`/pekerjaan/${id}`);
+  revalidatePath("/beranda");
 
   return {
     berhasil: true,
@@ -284,10 +314,152 @@ export async function hapusPekerjaan(id: number): Promise<HasilOperasi> {
   }
 
   revalidatePath("/pekerjaan");
+  revalidatePath("/beranda");
 
   return {
     berhasil: true,
     pesan: "Pekerjaan berhasil dihapus",
+  };
+}
+
+/**
+ * Hapus banyak pekerjaan sekaligus (soft delete).
+ */
+export async function hapusBanyakPekerjaan(
+  ids: number[]
+): Promise<HasilOperasi<{ jumlah: number }>> {
+  const parsed = z
+    .array(z.number().int().positive())
+    .min(1, "Pilih minimal satu pekerjaan")
+    .max(100, "Maksimal 100 pekerjaan sekaligus")
+    .safeParse(ids);
+
+  if (!parsed.success) {
+    return {
+      berhasil: false,
+      galat: parsed.error.issues[0]?.message ?? "Daftar pekerjaan tidak valid",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("pekerjaan")
+    .update({ dihapus_di: new Date().toISOString() })
+    .in("id", parsed.data)
+    .is("dihapus_di", null);
+
+  if (error) {
+    return {
+      berhasil: false,
+      galat: `Gagal menghapus pekerjaan: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/pekerjaan");
+  revalidatePath("/beranda");
+
+  return {
+    berhasil: true,
+    data: { jumlah: parsed.data.length },
+    pesan: `${parsed.data.length} pekerjaan berhasil dihapus`,
+  };
+}
+
+/**
+ * Ambil detail lengkap satu pekerjaan untuk Slide-Over Sheet (Lihat / Edit).
+ */
+export async function ambilDetailPekerjaanAction(id: number): Promise<
+  HasilOperasi<{
+    id: number;
+    nama: string;
+    jenis: string;
+    keterangan: string | null;
+    tanggal: string;
+    tanggal_selesai: string | null;
+    privat: boolean;
+    status_persetujuan: string;
+    catatan_persetujuan: string | null;
+    hasil: string | null;
+    alasan: string | null;
+    tanggal_harapan: string | null;
+    pihak_kolaborator: string | null;
+    lingkup: string | null;
+    pembuat_id: string;
+    seri_id: number | null;
+    profil?: { id: string; nama: string } | null;
+    penanggung_jawab?: { id: string; nama: string } | null;
+    tahap: Array<{
+      id: number;
+      nama: string;
+      status: string;
+      urutan: number;
+      tanggal_mulai: string | null;
+      tanggal: string | null;
+      catatan: string | null;
+      alasan: string | null;
+    }>;
+    kategori: Array<{ kategori_id: number; kategori?: { id: number; nama: string } | null }>;
+    kolaborator: Array<{ profil_id: string; profil?: { id: string; nama: string } | null }>;
+    persentase: number | null;
+    tahap_selesai: number | null;
+    total_tahap: number | null;
+  }>
+> {
+  if (!Number.isInteger(id) || id <= 0) {
+    return { berhasil: false, galat: "ID pekerjaan tidak valid" };
+  }
+
+  const supabase = await createClient();
+
+  const [pekerjaanRes, tahapRes, kolaboratorRes, kategoriRes, persentaseRes] =
+    await Promise.all([
+      supabase
+        .from("pekerjaan")
+        .select(
+          `
+          *,
+          profil:pembuat_id(id, nama),
+          penanggung_jawab:penanggung_jawab_id(id, nama)
+        `
+        )
+        .eq("id", id)
+        .is("dihapus_di", null)
+        .maybeSingle(),
+      supabase
+        .from("tahap")
+        .select("id, nama, status, urutan, tanggal_mulai, tanggal, catatan, alasan")
+        .eq("pekerjaan_id", id)
+        .order("urutan", { ascending: true }),
+      supabase
+        .from("pekerjaan_kolaborator")
+        .select("profil_id, profil:profil_id(id, nama)")
+        .eq("pekerjaan_id", id),
+      supabase
+        .from("pekerjaan_kategori")
+        .select("kategori_id, kategori:kategori_id(id, nama)")
+        .eq("pekerjaan_id", id),
+      supabase
+        .from("view_persentase_pekerjaan")
+        .select("persentase, tahap_selesai, total_tahap")
+        .eq("pekerjaan_id", id)
+        .maybeSingle(),
+    ]);
+
+  if (pekerjaanRes.error || !pekerjaanRes.data) {
+    return { berhasil: false, galat: "Pekerjaan tidak ditemukan" };
+  }
+
+  return {
+    berhasil: true,
+    data: {
+      ...(pekerjaanRes.data as any),
+      tahap: tahapRes.data ?? [],
+      kolaborator: (kolaboratorRes.data ?? []) as any,
+      kategori: (kategoriRes.data ?? []) as any,
+      persentase: persentaseRes.data?.persentase ?? null,
+      tahap_selesai: persentaseRes.data?.tahap_selesai ?? null,
+      total_tahap: persentaseRes.data?.total_tahap ?? null,
+    },
   };
 }
 

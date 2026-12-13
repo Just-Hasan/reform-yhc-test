@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
-import Link from "next/link";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { cn } from "cn";
 
@@ -89,14 +88,9 @@ export function LoginForm({
         </FieldGroup>
       </form>
 
-      <p className="text-center text-sm text-muted-foreground">
-        Belum punya akun?{" "}
-        <Link
-          href="/register"
-          className="font-medium text-foreground underline decoration-secondary decoration-2 underline-offset-4 hover:decoration-foreground"
-        >
-          Daftar
-        </Link>
+      <p className="text-center text-xs text-muted-foreground">
+        Akses khusus staf Human Capital. Hubungi Super Admin atau HCM untuk
+        pendaftaran akun.
       </p>
     </div>
   );

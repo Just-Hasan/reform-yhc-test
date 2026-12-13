@@ -1,17 +1,32 @@
 "use client";
 
 /**
- * Halaman Daftar Pekerjaan dengan Search, Sort, Pagination, dan Tabs Filter
+ * Halaman Daftar Pekerjaan Re:Track
+ *
+ * Fitur:
+ * - Tab jenis persisten (tidak hilang meski hasil filter kosong)
+ * - Soft navigation via router.push (tanpa reload penuh)
+ * - Pencarian, filter hasil, status persetujuan, pengulangan, dan pengurutan
+ * - Bulk delete dengan checkbox & floating bar
+ * - Slide-Over Sheet untuk Buat, Edit, dan Lihat detail pekerjaan
  */
 
-import { useState, useCallback, useTransition } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pagination } from "@/components/ui/pagination";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   ClipboardList,
   Lock,
@@ -31,6 +46,8 @@ import {
   CalendarDays,
   Users,
   Repeat,
+  Search,
+  X,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -52,7 +69,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { formatTanggalSingkat } from "@/lib/tanggal";
-import { hapusPekerjaan, updateHasilPekerjaan } from "@/lib/actions/pekerjaan";
+import {
+  hapusBanyakPekerjaan,
+  hapusPekerjaan,
+  updateHasilPekerjaan,
+} from "@/lib/actions/pekerjaan";
+import { SheetBuatPekerjaan } from "./sheet-buat-pekerjaan";
+import { SheetEditPekerjaan } from "./sheet-edit-pekerjaan";
+import { SheetDetailPekerjaan } from "./sheet-detail-pekerjaan";
 
 interface Tahap {
   id: number;
@@ -94,6 +118,16 @@ interface Pekerjaan {
   seri: SeriInfo | null;
 }
 
+interface FilterState {
+  pencarian?: string;
+  urut?: string;
+  halaman?: number;
+  jenis?: string;
+  hasil?: string;
+  status?: string;
+  berulang?: boolean;
+}
+
 interface DaftarPekerjaanProps {
   pekerjaanAwal: {
     pekerjaan: Pekerjaan[];
@@ -103,31 +137,65 @@ interface DaftarPekerjaanProps {
     totalHalaman: number;
   };
   profilId: string;
-  filterAwal?: {
-    pencarian?: string;
-    urut?: string;
-    halaman?: number;
-    jenis?: string;
-  };
+  kategori: Array<{ id: number; nama: string }>;
+  pengguna: Array<{ id: string; nama: string }>;
+  filterAwal?: FilterState;
 }
 
-const STATUS_TAHAP_CONFIG: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; label: string }> = {
-  belum_mulai: { icon: Circle, color: "text-muted-foreground", label: "Belum Mulai" },
+const STATUS_TAHAP_CONFIG: Record<
+  string,
+  {
+    icon: React.ComponentType<{ className?: string }>;
+    color: string;
+    label: string;
+  }
+> = {
+  belum_mulai: {
+    icon: Circle,
+    color: "text-muted-foreground",
+    label: "Belum Mulai",
+  },
   sedang_jalan: { icon: Clock, color: "text-blue-500", label: "Sedang Jalan" },
   tertunda: { icon: RotateCcw, color: "text-yellow-500", label: "Tertunda" },
   selesai: { icon: CheckCircle2, color: "text-green-500", label: "Selesai" },
   dibatalkan: { icon: XCircle, color: "text-red-500", label: "Dibatalkan" },
 };
 
-// Konfigurasi hasil pekerjaan harian
-const STATUS_HASIL_CONFIG: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; label: string; backgroundColor:string }> = {
-  belum_mulai: { icon: Circle, color: "#f8f9fa", label: "Belum Mulai", backgroundColor: "#343a40" },
-  selesai: { icon: CheckCircle2, color: "#ebfbee", label: "Selesai",backgroundColor:"#2b8a3e" },
-  tertunda: { icon: RotateCcw, color: "#fff9db", label: "Tertunda", backgroundColor:"#e67700" },
-  dibatalkan: { icon: XCircle, color: "#fff5f5", label: "Dibatalkan",backgroundColor:"#c92a2a" },
+const STATUS_HASIL_CONFIG: Record<
+  string,
+  {
+    icon: React.ComponentType<{ className?: string }>;
+    color: string;
+    label: string;
+    backgroundColor: string;
+  }
+> = {
+  belum_mulai: {
+    icon: Circle,
+    color: "#f8f9fa",
+    label: "Belum Mulai",
+    backgroundColor: "#343a40",
+  },
+  selesai: {
+    icon: CheckCircle2,
+    color: "#ebfbee",
+    label: "Selesai",
+    backgroundColor: "#2b8a3e",
+  },
+  tertunda: {
+    icon: RotateCcw,
+    color: "#fff9db",
+    label: "Tertunda",
+    backgroundColor: "#e67700",
+  },
+  dibatalkan: {
+    icon: XCircle,
+    color: "#fff5f5",
+    label: "Dibatalkan",
+    backgroundColor: "#c92a2a",
+  },
 };
 
-// Konfigurasi jenis pekerjaan untuk tabs
 const JENIS_PEKERJAAN_CONFIG = {
   semua: { icon: ClipboardList, label: "Semua" },
   harian: { icon: CalendarDays, label: "Harian" },
@@ -135,152 +203,265 @@ const JENIS_PEKERJAAN_CONFIG = {
   kolaborasi: { icon: Users, label: "Kolaborasi" },
 } as const;
 
+const LABEL_FILTER_HASIL: Record<string, string> = {
+  semua: "Semua Hasil",
+  belum_mulai: "Belum Mulai",
+  selesai: "Selesai",
+  tertunda: "Tertunda",
+  dibatalkan: "Dibatalkan",
+};
+
+const LABEL_FILTER_STATUS: Record<string, string> = {
+  semua: "Semua Persetujuan",
+  disetujui: "Disetujui",
+  menunggu_persetujuan: "Menunggu",
+  ditolak: "Ditolak",
+};
+
+const LABEL_URUT: Record<string, string> = {
+  terbaru: "Terbaru",
+  terlama: "Terlama",
+  berulang: "Berulang Duluan",
+  nama_asc: "Nama A–Z",
+  nama_desc: "Nama Z–A",
+};
+
 type JenisFilter = keyof typeof JENIS_PEKERJAAN_CONFIG;
 
 export function DaftarPekerjaan({
   pekerjaanAwal,
   profilId,
+  kategori,
+  pengguna,
   filterAwal = {},
 }: DaftarPekerjaanProps) {
-  const [pekerjaan, setPekerjaan] = useState<Pekerjaan[]>(pekerjaanAwal.pekerjaan);
+  const router = useRouter();
+  const [pekerjaan, setPekerjaan] = useState<Pekerjaan[]>(
+    pekerjaanAwal.pekerjaan
+  );
   const [pagination, setPagination] = useState({
     total: pekerjaanAwal.total,
     halaman: pekerjaanAwal.halaman,
     ukuranHalaman: pekerjaanAwal.ukuranHalaman,
     totalHalaman: pekerjaanAwal.totalHalaman,
   });
-  const [filters, setFilters] = useState(filterAwal);
+
   const [jenisAktif, setJenisAktif] = useState<JenisFilter>(
     (filterAwal.jenis as JenisFilter) ?? "semua"
   );
-
   const [searchQuery, setSearchQuery] = useState(filterAwal.pencarian ?? "");
   const [sortOrder, setSortOrder] = useState(filterAwal.urut ?? "terbaru");
+  const [hasilFilter, setHasilFilter] = useState(filterAwal.hasil ?? "semua");
+  const [statusFilter, setStatusFilter] = useState(filterAwal.status ?? "semua");
+  const [berulangSaja, setBerulangSaja] = useState(Boolean(filterAwal.berulang));
+
   const [expandedItems, setExpandedItems] = useState<Set<number>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [selectedPekerjaan, setSelectedPekerjaan] = useState<Pekerjaan | null>(null);
+  const [selectedPekerjaan, setSelectedPekerjaan] = useState<Pekerjaan | null>(
+    null
+  );
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+
   const [updatingHasilId, setUpdatingHasilId] = useState<number | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // State untuk dialog alasan hasil pekerjaan
+  // Slide-Over Sheet states
+  const [buatSheetOpen, setBuatSheetOpen] = useState(false);
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [editId, setEditId] = useState<number | null>(null);
+
+  // Dialog alasan untuk tertunda / dibatalkan
   const [alasanDialogOpen, setAlasanDialogOpen] = useState(false);
-  const [selectedHasilType, setSelectedHasilType] = useState<"tertunda" | "dibatalkan" | null>(null);
-  const [alasanPekerjaanId, setAlasanPekerjaanId] = useState<number | null>(null);
+  const [selectedHasilType, setSelectedHasilType] = useState<
+    "tertunda" | "dibatalkan" | null
+  >(null);
+  const [alasanPekerjaanId, setAlasanPekerjaanId] = useState<number | null>(
+    null
+  );
   const [alasanInput, setAlasanInput] = useState("");
   const [tanggalHarapanInput, setTanggalHarapanInput] = useState("");
 
-  // Filter change handler
-  const handleFilterChange = useCallback(
-    (newFilters: typeof filters, newJenis?: JenisFilter) => {
-      setFilters(newFilters);
-      if (newJenis) setJenisAktif(newJenis);
-      startTransition(async () => {
-        const params = new URLSearchParams();
-        if (newFilters.pencarian) params.set("q", newFilters.pencarian);
-        if (newFilters.urut && newFilters.urut !== "terbaru") params.set("sort", newFilters.urut);
-        if (newFilters.halaman && newFilters.halaman > 1) params.set("page", String(newFilters.halaman));
-        const activeJenis = newJenis ?? jenisAktif;
-        if (activeJenis && activeJenis !== "semua") params.set("jenis", activeJenis);
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-        // Refresh the page with new filters
-        const url = `/pekerjaan${params.toString() ? `?${params.toString()}` : ""}`;
-        window.location.href = url;
+  // Sinkronkan state ketika soft-navigation menghasilkan props baru dari Server Component
+  useEffect(() => {
+    setPekerjaan(pekerjaanAwal.pekerjaan);
+    setPagination({
+      total: pekerjaanAwal.total,
+      halaman: pekerjaanAwal.halaman,
+      ukuranHalaman: pekerjaanAwal.ukuranHalaman,
+      totalHalaman: pekerjaanAwal.totalHalaman,
+    });
+    setSelectedIds(new Set());
+  }, [pekerjaanAwal]);
+
+  useEffect(() => {
+    setJenisAktif((filterAwal.jenis as JenisFilter) ?? "semua");
+    setSearchQuery(filterAwal.pencarian ?? "");
+    setSortOrder(filterAwal.urut ?? "terbaru");
+    setHasilFilter(filterAwal.hasil ?? "semua");
+    setStatusFilter(filterAwal.status ?? "semua");
+    setBerulangSaja(Boolean(filterAwal.berulang));
+  }, [
+    filterAwal.jenis,
+    filterAwal.pencarian,
+    filterAwal.urut,
+    filterAwal.hasil,
+    filterAwal.status,
+    filterAwal.berulang,
+  ]);
+
+  // Navigasi lembut ke URL filter baru
+  const navigasiFilter = useCallback(
+    (overrides: Partial<FilterState & { jenis: JenisFilter }>) => {
+      const nextJenis =
+        overrides.jenis !== undefined ? overrides.jenis : jenisAktif;
+      const nextQ =
+        overrides.pencarian !== undefined ? overrides.pencarian : searchQuery;
+      const nextSort =
+        overrides.urut !== undefined ? overrides.urut : sortOrder;
+      const nextHasil =
+        overrides.hasil !== undefined
+          ? overrides.hasil
+          : hasilFilter === "semua"
+            ? undefined
+            : hasilFilter;
+      const nextStatus =
+        overrides.status !== undefined
+          ? overrides.status
+          : statusFilter === "semua"
+            ? undefined
+            : statusFilter;
+      const nextBerulang =
+        overrides.berulang !== undefined ? overrides.berulang : berulangSaja;
+      const nextPage = overrides.halaman ?? 1;
+
+      const params = new URLSearchParams();
+      if (nextJenis && nextJenis !== "semua") params.set("jenis", nextJenis);
+      if (nextQ?.trim()) params.set("q", nextQ.trim());
+      if (nextSort && nextSort !== "terbaru") params.set("sort", nextSort);
+      if (nextHasil && nextHasil !== "semua") params.set("hasil", nextHasil);
+      if (nextStatus && nextStatus !== "semua")
+        params.set("status", nextStatus);
+      if (nextBerulang) params.set("berulang", "true");
+      if (nextPage > 1) params.set("page", String(nextPage));
+
+      const url = `/pekerjaan${params.toString() ? `?${params.toString()}` : ""}`;
+      startTransition(() => {
+        router.push(url, { scroll: false });
       });
     },
-    [jenisAktif]
+    [
+      berulangSaja,
+      hasilFilter,
+      jenisAktif,
+      router,
+      searchQuery,
+      sortOrder,
+      statusFilter,
+    ]
   );
 
-  // Search handler with debounce
-  const handleSearch = useCallback(
+  const handleSearchChange = useCallback(
     (query: string) => {
       setSearchQuery(query);
-      const timeoutId = setTimeout(() => {
-        handleFilterChange(
-          {
-            ...filters,
-            pencarian: query || undefined,
-            halaman: 1, // Reset to first page on search
-          },
-          jenisAktif
-        );
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+      searchTimeoutRef.current = setTimeout(() => {
+        navigasiFilter({ pencarian: query, halaman: 1 });
       }, 300);
-      return () => clearTimeout(timeoutId);
     },
-    [filters, handleFilterChange, jenisAktif]
+    [navigasiFilter]
   );
 
-  // Sort handler
-  const handleSort = useCallback(
-    (sort: string) => {
-      setSortOrder(sort);
-      handleFilterChange(
-        {
-          ...filters,
-          urut: sort,
-          halaman: 1,
-        },
-        jenisAktif
-      );
-    },
-    [filters, handleFilterChange, jenisAktif]
-  );
+  const adaFilterAktif =
+    jenisAktif !== "semua" ||
+    searchQuery.trim().length > 0 ||
+    hasilFilter !== "semua" ||
+    statusFilter !== "semua" ||
+    berulangSaja ||
+    sortOrder !== "terbaru";
 
-  // Jenis filter handler (tabs)
-  const handleJenisChange = useCallback(
-    (jenis: JenisFilter) => {
-      setJenisAktif(jenis);
-      handleFilterChange(
-        {
-          ...filters,
-          halaman: 1,
-        },
-        jenis
-      );
-    },
-    [filters, handleFilterChange]
-  );
+  const handleResetFilter = useCallback(() => {
+    setJenisAktif("semua");
+    setSearchQuery("");
+    setSortOrder("terbaru");
+    setHasilFilter("semua");
+    setStatusFilter("semua");
+    setBerulangSaja(false);
+    startTransition(() => {
+      router.push("/pekerjaan", { scroll: false });
+    });
+  }, [router]);
 
-  // Pagination handler
-  const handlePageChange = useCallback(
-    (page: number) => {
-      handleFilterChange(
-        {
-          ...filters,
-          halaman: page,
-        },
-        jenisAktif
-      );
-    },
-    [filters, handleFilterChange, jenisAktif]
-  );
+  // Item milik sendiri yang boleh dipilih untuk bulk delete
+  const selectableIds = pekerjaan
+    .filter((p) => p.pembuat_id === profilId)
+    .map((p) => p.id);
+  const allSelectableChecked =
+    selectableIds.length > 0 &&
+    selectableIds.every((id) => selectedIds.has(id));
 
-  // Delete handler
+  const toggleSelectItem = useCallback((id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback(() => {
+    if (allSelectableChecked) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(selectableIds));
+    }
+  }, [allSelectableChecked, selectableIds]);
+
+  // Single delete
   const handleDelete = useCallback(async () => {
     if (!selectedPekerjaan) return;
+    startTransition(async () => {
+      const result = await hapusPekerjaan(selectedPekerjaan.id);
+      if (result.berhasil) {
+        toast.success("Pekerjaan berhasil dihapus!");
+        setDeleteDialogOpen(false);
+        setSelectedPekerjaan(null);
+        router.refresh();
+      } else {
+        toast.error(result.galat);
+      }
+    });
+  }, [router, selectedPekerjaan]);
 
-    const hasil = await hapusPekerjaan(selectedPekerjaan.id);
+  // Bulk delete
+  const handleBulkDelete = useCallback(async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
 
-    if (hasil.berhasil) {
-      toast.success(hasil.pesan ?? "Pekerjaan berhasil dihapus!");
-      setDeleteDialogOpen(false);
-      // Refresh page
-      window.location.reload();
-    } else {
-      toast.error(hasil.galat);
-    }
-  }, [selectedPekerjaan]);
+    startTransition(async () => {
+      const result = await hapusBanyakPekerjaan(ids);
+      if (result.berhasil) {
+        toast.success(result.pesan ?? `${ids.length} pekerjaan dihapus`);
+        setBulkDeleteDialogOpen(false);
+        setSelectedIds(new Set());
+        router.refresh();
+      } else {
+        toast.error(result.galat);
+      }
+    });
+  }, [router, selectedIds]);
 
-  // Update hasil pekerjaan harian (langsung tanpa alasan)
+  // Update hasil pekerjaan harian langsung
   const handleUpdateHasilLangsung = useCallback(
     async (id: number, hasil: "belum_mulai" | "selesai") => {
       setUpdatingHasilId(id);
       try {
         const result = await updateHasilPekerjaan(id, hasil);
-
         if (result.berhasil) {
           toast.success(result.pesan ?? "Hasil pekerjaan berhasil diperbarui!");
-          // Update local state
           setPekerjaan((prev) =>
             prev.map((p) => (p.id === id ? { ...p, hasil } : p))
           );
@@ -294,7 +475,6 @@ export function DaftarPekerjaan({
     []
   );
 
-  // Buka dialog alasan untuk tertunda/dibatalkan
   const handleBukaDialogAlasan = useCallback(
     (id: number, hasil: "tertunda" | "dibatalkan") => {
       setAlasanPekerjaanId(id);
@@ -306,7 +486,6 @@ export function DaftarPekerjaan({
     []
   );
 
-  // Submit alasan dari dialog
   const handleSubmitAlasan = useCallback(async () => {
     if (!alasanPekerjaanId || !selectedHasilType) return;
 
@@ -332,7 +511,6 @@ export function DaftarPekerjaan({
       if (result.berhasil) {
         toast.success(result.pesan ?? "Hasil pekerjaan berhasil diperbarui!");
         setAlasanDialogOpen(false);
-        // Update local state
         setPekerjaan((prev) =>
           prev.map((p) =>
             p.id === alasanPekerjaanId ? { ...p, hasil: selectedHasilType } : p
@@ -344,418 +522,718 @@ export function DaftarPekerjaan({
     } finally {
       setUpdatingHasilId(null);
     }
-  }, [alasanPekerjaanId, selectedHasilType, alasanInput, tanggalHarapanInput]);
+  }, [alasanInput, alasanPekerjaanId, selectedHasilType, tanggalHarapanInput]);
 
-  // Toggle expand/collapse for tahap accordion
   const toggleExpand = useCallback((id: number) => {
     setExpandedItems((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }, []);
 
-  if (pekerjaan.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-12">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <ClipboardList className="size-10 text-muted-foreground" />
-            <div>
-              <p className="font-medium">Belum ada pekerjaan</p>
-              <CardDescription>
-                {searchQuery || jenisAktif !== "semua"
-                  ? "Tidak ada pekerjaan yang cocok dengan pencarian Anda"
-                  : "Klik \"Pekerjaan Baru\" untuk menambahkan pekerjaan pertama Anda"}
-              </CardDescription>
-            </div>
-            {!searchQuery && jenisAktif === "semua" && (
-              <Button nativeButton={false} render={<Link href="/pekerjaan/baru" />}>
-                <Plus className="size-4 mr-1" />
-                Pekerjaan Baru
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
   return (
-    <div className="space-y-4">
-      {/* Tabs Filter by Jenis */}
-      <Tabs value={jenisAktif} onValueChange={(v) => handleJenisChange(v as JenisFilter)}>
+    <div className="space-y-5">
+      {/* Header + Tombol Pekerjaan Baru (langsung buka Slide-Over Sheet) */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Re:Track</h1>
+          <p className="text-sm text-muted-foreground">
+            Kelola pekerjaan harian, proyek, dan kolaborasi Human Capital
+          </p>
+        </div>
+        <Button onClick={() => setBuatSheetOpen(true)}>
+          <Plus className="mr-1.5 size-4" />
+          Pekerjaan Baru
+        </Button>
+      </div>
+
+      {/* Tabs Filter Jenis — SELALU TAMPIL meski hasil filter kosong */}
+      <Tabs
+        value={jenisAktif}
+        onValueChange={(v) => {
+          const jenisBaru = v as JenisFilter;
+          setJenisAktif(jenisBaru);
+          navigasiFilter({ jenis: jenisBaru, halaman: 1 });
+        }}
+      >
         <TabsList variant="line" className="w-fit">
-          {(Object.keys(JENIS_PEKERJAAN_CONFIG) as JenisFilter[]).map((jenis) => {
-            const config = JENIS_PEKERJAAN_CONFIG[jenis];
-            const Icon = config.icon;
-            return (
-              <TabsTrigger key={jenis} value={jenis} className="gap-2">
-                <Icon className="size-4" />
-                {config.label}
-              </TabsTrigger>
-            );
-          })}
+          {(Object.keys(JENIS_PEKERJAAN_CONFIG) as JenisFilter[]).map(
+            (jenis) => {
+              const config = JENIS_PEKERJAAN_CONFIG[jenis];
+              const Icon = config.icon;
+              return (
+                <TabsTrigger key={jenis} value={jenis} className="gap-2">
+                  <Icon className="size-4" />
+                  {config.label}
+                </TabsTrigger>
+              );
+            }
+          )}
         </TabsList>
       </Tabs>
 
-      {/* Search and Sort Controls */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Search, Filter Baru, dan Urutkan — SELALU TAMPIL */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {/* Search */}
         <div className="relative flex-1 max-w-md">
-          <input
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
             type="search"
             placeholder="Cari pekerjaan..."
             value={searchQuery}
-            onChange={(e) => handleSearch(e.target.value)}
-            className="h-9 w-full rounded-lg border border-input bg-transparent px-3 py-1 pl-9 text-sm shadow-sm transition-colors placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-3 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+            onChange={(e) => handleSearchChange(e.target.value)}
+            className="pl-9 pr-8"
           />
-          <svg
-            className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Hapus pencarian"
+              onClick={() => handleSearchChange("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
         </div>
 
-        {/* Sort Dropdown */}
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">Urutkan:</span>
-          <select
-            value={sortOrder}
-            onChange={(e) => handleSort(e.target.value)}
-            className="h-9 rounded-lg border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+        {/* Filter & Urutkan */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Filter Hasil */}
+          <Select
+            value={hasilFilter}
+            onValueChange={(v) => {
+              if (!v) return;
+              setHasilFilter(v);
+              navigasiFilter({
+                hasil: v === "semua" ? undefined : v,
+                halaman: 1,
+              });
+            }}
           >
-            <option value="terbaru">Terbaru</option>
-            <option value="berulang">Berulang duluan</option>
-            <option value="terlama">Terlama</option>
-            <option value="nama_asc">Nama A-Z</option>
-            <option value="nama_desc">Nama Z-A</option>
-          </select>
+            <SelectTrigger className="w-[145px]">
+              <SelectValue>
+                {(val: string | null) =>
+                  val ? (LABEL_FILTER_HASIL[val] ?? val) : "Semua Hasil"
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(LABEL_FILTER_HASIL).map(([val, label]) => (
+                <SelectItem key={val} value={val}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Filter Persetujuan */}
+          <Select
+            value={statusFilter}
+            onValueChange={(v) => {
+              if (!v) return;
+              setStatusFilter(v);
+              navigasiFilter({
+                status: v === "semua" ? undefined : v,
+                halaman: 1,
+              });
+            }}
+          >
+            <SelectTrigger className="w-[165px]">
+              <SelectValue>
+                {(val: string | null) =>
+                  val ? (LABEL_FILTER_STATUS[val] ?? val) : "Semua Persetujuan"
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(LABEL_FILTER_STATUS).map(([val, label]) => (
+                <SelectItem key={val} value={val}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {/* Toggle Berulang Saja */}
+          <Button
+            type="button"
+            variant={berulangSaja ? "default" : "outline"}
+            size="sm"
+            className="h-8 gap-1.5"
+            onClick={() => {
+              const next = !berulangSaja;
+              setBerulangSaja(next);
+              navigasiFilter({ berulang: next, halaman: 1 });
+            }}
+          >
+            <Repeat className="size-3.5" />
+            Berulang
+          </Button>
+
+          {/* Urutkan */}
+          <Select
+            value={sortOrder}
+            onValueChange={(v) => {
+              if (!v) return;
+              setSortOrder(v);
+              navigasiFilter({ urut: v, halaman: 1 });
+            }}
+          >
+            <SelectTrigger className="w-[155px]">
+              <SelectValue>
+                {(val: string | null) =>
+                  val ? (LABEL_URUT[val] ?? val) : "Terbaru"
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(LABEL_URUT).map(([val, label]) => (
+                <SelectItem key={val} value={val}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {adaFilterAktif && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 text-muted-foreground"
+              onClick={handleResetFilter}
+            >
+              <X className="mr-1 size-3.5" />
+              Reset
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* List */}
-      <div className="grid gap-4">
-        {pekerjaan.map((p) => {
-          const isProyekOrKolaborasi = p.jenis === "proyek" || p.jenis === "kolaborasi";
-          const isHarian = p.jenis === "harian";
-          const isOwner = p.pembuat_id === profilId;
-          const isExpanded = expandedItems.has(p.id);
-          const hasTahap = isProyekOrKolaborasi && p.tahap && p.tahap.length > 0;
-          const hasilConfig = p.hasil ? STATUS_HASIL_CONFIG[p.hasil] : null; 
+      {/* Bulk Action Bar */}
+      {selectableIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+          <label className="flex cursor-pointer items-center gap-2 select-none">
+            <Checkbox
+              checked={allSelectableChecked}
+              onCheckedChange={toggleSelectAll}
+              aria-label="Pilih semua pekerjaan di halaman ini"
+            />
+            <span className="text-muted-foreground">
+              {selectedIds.size > 0
+                ? `${selectedIds.size} pekerjaan dipilih`
+                : `Pilih semua (${selectableIds.length})`}
+            </span>
+          </label>
 
-          return (
-            <Card key={p.id} className="overflow-hidden">
-              <CardContent className="p-0">
-                {/* Main Row */}
-                <div className="flex items-start justify-between gap-4 p-4">
-                  <Link href={`/pekerjaan/${p.id}`} className="block flex-1 min-w-0">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        {isProyekOrKolaborasi ? (
-                          <CircleDot className="size-4 text-muted-foreground shrink-0" />
-                        ) : (
-                          <ClipboardList className="size-4 text-muted-foreground shrink-0" />
-                        )}
-                        <h3 className="font-medium truncate">{p.nama}</h3>
+          {selectedIds.size > 0 && (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds(new Set())}
+              >
+                Batal Pilih
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => setBulkDeleteDialogOpen(true)}
+                disabled={isPending}
+              >
+                <Trash2 className="mr-1.5 size-3.5" />
+                Hapus ({selectedIds.size})
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* List atau Empty State (di bawah tabs & filter!) */}
+      {pekerjaan.length === 0 ? (
+        <Card>
+          <CardContent className="py-12">
+            <div className="flex flex-col items-center gap-3 text-center">
+              <ClipboardList className="size-10 text-muted-foreground/70" />
+              <div className="space-y-1">
+                <p className="font-medium">Tidak ada pekerjaan</p>
+                <CardDescription>
+                  {adaFilterAktif
+                    ? "Tidak ada pekerjaan yang cocok dengan filter yang dipilih."
+                    : 'Klik "Pekerjaan Baru" untuk menambahkan pekerjaan pertama Anda.'}
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {adaFilterAktif && (
+                  <Button variant="outline" onClick={handleResetFilter}>
+                    Reset Filter
+                  </Button>
+                )}
+                <Button onClick={() => setBuatSheetOpen(true)}>
+                  <Plus className="mr-1 size-4" />
+                  Pekerjaan Baru
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <div
+          className={`grid gap-4 transition-opacity ${isPending ? "opacity-60" : ""}`}
+        >
+          {pekerjaan.map((p) => {
+            const isProyekOrKolaborasi =
+              p.jenis === "proyek" || p.jenis === "kolaborasi";
+            const isHarian = p.jenis === "harian";
+            const isOwner = p.pembuat_id === profilId;
+            const isExpanded = expandedItems.has(p.id);
+            const hasTahap =
+              isProyekOrKolaborasi && p.tahap && p.tahap.length > 0;
+            const hasilConfig = p.hasil ? STATUS_HASIL_CONFIG[p.hasil] : null;
+            const isChecked = selectedIds.has(p.id);
+
+            return (
+              <Card
+                key={p.id}
+                className={`overflow-hidden transition-colors ${
+                  isChecked ? "border-primary/50 bg-primary/[0.02]" : ""
+                }`}
+              >
+                <CardContent className="p-4">
+                  <div className="flex items-start gap-3">
+                    {/* Checkbox untuk Bulk Delete (khusus pemilik) */}
+                    {isOwner && (
+                      <div className="pt-1">
+                        <Checkbox
+                          checked={isChecked}
+                          onCheckedChange={() => toggleSelectItem(p.id)}
+                          aria-label={`Pilih ${p.nama}`}
+                        />
+                      </div>
+                    )}
+
+                    {/* Left: Title & Info */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <button
+                          type="button"
+                          onClick={() => setDetailId(p.id)}
+                          className="text-left font-medium hover:underline truncate cursor-pointer"
+                        >
+                          {p.nama}
+                        </button>
                         {p.privat && (
-                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0">
-                            <Lock className="size-3" />
-                          </span>
+                          <Lock className="size-3.5 text-muted-foreground shrink-0" />
+                        )}
+                        {p.status_persetujuan === "menunggu_persetujuan" && (
+                          <Badge
+                            variant="outline"
+                            className="text-xs border-amber-500 text-amber-600"
+                          >
+                            Menunggu
+                          </Badge>
+                        )}
+                        {p.status_persetujuan === "ditolak" && (
+                          <Badge variant="destructive" className="text-xs">
+                            Ditolak
+                          </Badge>
+                        )}
+                        {p.seri_id && p.seri && (
+                          <Badge
+                            variant="outline"
+                            className={`text-xs gap-1 ${
+                              p.seri.aktif
+                                ? "border-blue-500 text-blue-600"
+                                : "border-muted text-muted-foreground"
+                            }`}
+                          >
+                            <Repeat className="size-3" />
+                            {p.seri.aktif ? "Berulang" : "Dihentikan"}
+                          </Badge>
                         )}
                       </div>
+
                       {p.keterangan && (
-                        <p className="text-sm text-muted-foreground line-clamp-1">
+                        <p className="text-sm text-muted-foreground line-clamp-2 mb-2">
                           {p.keterangan}
                         </p>
                       )}
+
+                      {/* Meta info */}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <span>{p.profil?.nama ?? "Unknown"}</span>
-                        <span>-</span>
+                        <span className="capitalize font-medium">
+                          {p.jenis}
+                        </span>
+                        <span>•</span>
                         <span>{formatTanggalSingkat(p.tanggal)}</span>
-                        <span>-</span>
-                        <Badge variant="secondary" className="text-xs capitalize">{p.jenis}</Badge>
-
-                        {/* Badge berulang */}
-                        {p.seri_id && (
+                        {p.profil?.nama && (
                           <>
-                            <span>-</span>
-                            <Badge variant="outline" className="text-xs flex items-center gap-1 border-blue-300 text-blue-600">
-                              <Repeat className="size-3" />
-                              Berulang
-                            </Badge>
+                            <span>•</span>
+                            <span>oleh {p.profil.nama}</span>
                           </>
                         )}
-
-                        {/* Hasil badge untuk pekerjaan harian */}
-                        {isHarian && p.hasil && hasilConfig && (
-                          <>
-                            <span>-</span>
-                            <Badge
-                              variant="secondary"
-                              className="text-xs flex items-center gap-1"
-                              style={{
-  color: hasilConfig.color,
-  backgroundColor: hasilConfig.backgroundColor
-}}
-                            >
-                              {(() => {
-                                const Icon = hasilConfig.icon;
-                                return <Icon className="size-3" />;
-                              })()}
-                              {hasilConfig.label}
-                            </Badge>
-                          </>
-                        )}
+                        {p.penanggung_jawab?.nama &&
+                          p.penanggung_jawab.id !== p.pembuat_id && (
+                            <>
+                              <span>•</span>
+                              <span>PJ: {p.penanggung_jawab.nama}</span>
+                            </>
+                          )}
                       </div>
 
                       {/* Progress Bar for Proyek/Kolaborasi */}
-                      {isProyekOrKolaborasi && p.total_tahap !== null && p.total_tahap > 0 && (
-                        <div className="mt-2 space-y-1">
-                          <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>
-                              {p.tahap_selesai ?? 0} dari {p.total_tahap} tahap
-                              {p.persentase !== null && ` (${p.persentase}%)`}
+                      {isProyekOrKolaborasi && p.persentase !== null && (
+                        <div className="mt-3">
+                          <div className="flex items-center justify-between text-xs mb-1">
+                            <span className="text-muted-foreground">
+                              Progress
+                            </span>
+                            <span className="font-medium">
+                              {p.tahap_selesai ?? 0}/{p.total_tahap ?? 0} tahap
+                              ({p.persentase}%)
                             </span>
                           </div>
-                          <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                          <div className="h-2 bg-muted rounded-full overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-primary transition-all"
-                              style={{ width: `${p.persentase ?? 0}%` }}
+                              className="h-full bg-primary transition-all duration-300"
+                              style={{ width: `${p.persentase}%` }}
                             />
                           </div>
                         </div>
                       )}
+
+                      {/* Expandable Tahap Accordion */}
+                      {hasTahap && (
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(p.id)}
+                            className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                          >
+                            {isExpanded ? (
+                              <>
+                                <ChevronUp className="size-3.5" />
+                                Sembunyikan Tahap ({p.tahap!.length})
+                              </>
+                            ) : (
+                              <>
+                                <ChevronDown className="size-3.5" />
+                                Lihat Tahap ({p.tahap!.length})
+                              </>
+                            )}
+                          </button>
+
+                          {isExpanded && (
+                            <div className="mt-2 space-y-2 border-l-2 border-muted pl-3">
+                              {p.tahap!.map((tahap) => {
+                                const statusConfig =
+                                  STATUS_TAHAP_CONFIG[tahap.status] ?? {
+                                    icon: CircleDot,
+                                    color: "text-muted-foreground",
+                                    label: tahap.status,
+                                  };
+                                const StatusIcon = statusConfig.icon;
+                                return (
+                                  <div
+                                    key={tahap.id}
+                                    className="flex items-center justify-between gap-2 text-xs py-1"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <StatusIcon
+                                        className={`size-3.5 shrink-0 ${statusConfig.color}`}
+                                      />
+                                      <span className="truncate">
+                                        {tahap.nama}
+                                      </span>
+                                    </div>
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[10px] shrink-0"
+                                    >
+                                      {statusConfig.label}
+                                    </Badge>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </Link>
 
-                  {/* Actions */}
-                  <div className="flex items-center gap-1 shrink-0">
-                    {/* Expand/Collapse for proyek with tahap */}
-                    {hasTahap && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          toggleExpand(p.id);
-                        }}
-                      >
-                        {isExpanded ? (
-                          <ChevronUp className="size-4" />
-                        ) : (
-                          <ChevronDown className="size-4" />
-                        )}
-                      </Button>
-                    )}
+                    {/* Right: Actions */}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {/* Quick Status Dropdown for Harian */}
+                      {isHarian && isOwner && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                variant={
+                                  p.hasil === "selesai" ? "default" : "outline"
+                                }
+                                size="sm"
+                                className="h-8 gap-1.5 text-xs"
+                                style={
+                                  hasilConfig
+                                    ? {
+                                        backgroundColor:
+                                          hasilConfig.backgroundColor,
+                                        color: hasilConfig.color,
+                                      }
+                                    : undefined
+                                }
+                                disabled={updatingHasilId === p.id}
+                              >
+                                {hasilConfig ? (
+                                  <>
+                                    <hasilConfig.icon className="size-3.5" />
+                                    {hasilConfig.label}
+                                  </>
+                                ) : (
+                                  "Set Hasil"
+                                )}
+                                <ChevronDown className="size-3" />
+                              </Button>
+                            }
+                          />
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateHasilLangsung(p.id, "belum_mulai")
+                              }
+                            >
+                              <Circle className="size-4 mr-2 text-muted-foreground" />
+                              Belum Mulai
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleUpdateHasilLangsung(p.id, "selesai")
+                              }
+                            >
+                              <CheckCircle2 className="size-4 mr-2 text-green-600" />
+                              Selesai
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleBukaDialogAlasan(p.id, "tertunda")
+                              }
+                            >
+                              <RotateCcw className="size-4 mr-2 text-amber-600" />
+                              Tertunda
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleBukaDialogAlasan(p.id, "dibatalkan")
+                              }
+                            >
+                              <XCircle className="size-4 mr-2 text-red-600" />
+                              Dibatalkan
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
 
-                    {/* Dropdown update hasil untuk pekerjaan harian */}
-                    {isHarian && (
+                      {/* Status Badge for Harian (Non-owner) */}
+                      {isHarian && !isOwner && hasilConfig && (
+                        <Badge
+                          variant="outline"
+                          className="text-xs gap-1"
+                          style={{
+                            backgroundColor: hasilConfig.backgroundColor,
+                            color: hasilConfig.color,
+                          }}
+                        >
+                          <hasilConfig.icon className="size-3" />
+                          {hasilConfig.label}
+                        </Badge>
+                      )}
+
+                      {/* More Menu */}
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
                             <Button
-                              variant={p.hasil === "selesai" ? "default" : "outline"}
-                              size="sm"
-                              className="h-8 text-xs gap-1"
-                              disabled={updatingHasilId === p.id}
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
                             >
-                              {updatingHasilId === p.id ? (
-                                <Clock className="size-3 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="size-3" />
-                              )}
-                              Update Hasil
+                              <svg
+                                className="size-4"
+                                fill="currentColor"
+                                viewBox="0 0 24 24"
+                              >
+                                <circle cx="12" cy="6" r="2" />
+                                <circle cx="12" cy="12" r="2" />
+                                <circle cx="12" cy="18" r="2" />
+                              </svg>
                             </Button>
                           }
                         />
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem
-                            onClick={() => handleUpdateHasilLangsung(p.id, "selesai")}
                             className="cursor-pointer"
+                            onClick={() => setDetailId(p.id)}
                           >
-                            <CheckCircle2 className="size-4 mr-2 text-green-500" />
-                            Selesai
+                            <Eye className="size-4 mr-2" />
+                            Lihat Detail
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => handleBukaDialogAlasan(p.id, "tertunda")}
-                            className="cursor-pointer"
-                          >
-                            <RotateCcw className="size-4 mr-2 text-yellow-500" />
-                            Tertunda
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={() => handleBukaDialogAlasan(p.id, "dibatalkan")}
-                            className="cursor-pointer"
-                          >
-                            <XCircle className="size-4 mr-2 text-red-500" />
-                            Dibatalkan
-                          </DropdownMenuItem>
-                          {p.hasil !== "belum_mulai" && (
-                            <DropdownMenuItem
-                              onClick={() => handleUpdateHasilLangsung(p.id, "belum_mulai")}
-                              className="cursor-pointer"
-                            >
-                              <Circle className="size-4 mr-2 text-muted-foreground" />
-                              Belum Mulai
-                            </DropdownMenuItem>
+                          {isOwner && (
+                            <>
+                              <DropdownMenuItem
+                                className="cursor-pointer"
+                                onClick={() => setEditId(p.id)}
+                              >
+                                <Pencil className="size-4 mr-2" />
+                                Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                className="text-destructive cursor-pointer"
+                                onClick={() => {
+                                  setSelectedPekerjaan(p);
+                                  setDeleteDialogOpen(true);
+                                }}
+                              >
+                                <Trash2 className="size-4 mr-2" />
+                                Hapus
+                              </DropdownMenuItem>
+                            </>
                           )}
                         </DropdownMenuContent>
                       </DropdownMenu>
-                    )}
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button variant="ghost" size="icon" className="h-8 w-8">
-                            <svg className="size-4" fill="currentColor" viewBox="0 0 24 24">
-                              <circle cx="12" cy="6" r="2" />
-                              <circle cx="12" cy="12" r="2" />
-                              <circle cx="12" cy="18" r="2" />
-                            </svg>
-                          </Button>
-                        }
-                      />
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          render={
-                            <Link href={`/pekerjaan/${p.id}`} className="flex items-center cursor-pointer">
-                              <Eye className="size-4 mr-2" />
-                              Lihat
-                            </Link>
-                          }
-                        />
-                        {isOwner && (
-                          <>
-                            <DropdownMenuItem
-                              render={
-                                <Link href={`/pekerjaan/${p.id}/edit`} className="flex items-center cursor-pointer">
-                                  <Pencil className="size-4 mr-2" />
-                                  Edit
-                                </Link>
-                              }
-                            />
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              className="text-destructive cursor-pointer"
-                              onClick={() => {
-                                setSelectedPekerjaan(p);
-                                setDeleteDialogOpen(true);
-                              }}
-                            >
-                              <Trash2 className="size-4 mr-2" />
-                              Hapus
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-
-                {/* Tahap Accordion */}
-                {hasTahap && isExpanded && (
-                  <div className="border-t bg-muted/30">
-                    <div className="p-4 space-y-2">
-                      <h4 className="text-xs font-medium text-muted-foreground uppercase">
-                        Tahap
-                      </h4>
-                      {p.tahap!.map((tahap) => {
-                        const config = STATUS_TAHAP_CONFIG[tahap.status] ?? STATUS_TAHAP_CONFIG.belum_mulai;
-                        const StatusIcon = config.icon;
-
-                        return (
-                          <div
-                            key={tahap.id}
-                            className="flex items-center justify-between py-2 px-3 bg-background rounded-md"
-                          >
-                            <div className="flex items-center gap-2">
-                              <StatusIcon className={`size-4 ${config.color}`} />
-                              <span className="text-sm">{tahap.nama}</span>
-                            </div>
-                            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                              {tahap.tanggal_mulai && (
-                                <span>{formatTanggalSingkat(tahap.tanggal_mulai)}</span>
-                              )}
-                              {tahap.tanggal && (
-                                <>
-                                  <span>-</span>
-                                  <span>{formatTanggalSingkat(tahap.tanggal)}</span>
-                                </>
-                              )}
-                              <Badge variant="secondary" className="text-xs">
-                                {config.label}
-                              </Badge>
-                            </div>
-                          </div>
-                        );
-                      })}
                     </div>
                   </div>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       {/* Pagination */}
-      <Pagination
-        halaman={pagination.halaman}
-        totalHalaman={pagination.totalHalaman}
-        total={pagination.total}
-        ukuranHalaman={pagination.ukuranHalaman}
-        onHalamanChange={handlePageChange}
-        onUkuranHalamanChange={(ukuran) => {
-          handleFilterChange(
-            {
-              ...filters,
-              halaman: 1,
-            },
-            jenisAktif
-          );
-        }}
+      {pagination.totalHalaman > 1 && (
+        <div className="pt-2">
+          <Pagination
+            halaman={pagination.halaman}
+            totalHalaman={pagination.totalHalaman}
+            total={pagination.total}
+            ukuranHalaman={pagination.ukuranHalaman}
+            onHalamanChange={(page) => navigasiFilter({ halaman: page })}
+            onUkuranHalamanChange={() => {}}
+          />
+        </div>
+      )}
+
+      {/* Slide-Over Sheets: Buat, Detail, Edit */}
+      <SheetBuatPekerjaan
+        open={buatSheetOpen}
+        onOpenChange={setBuatSheetOpen}
+        kategori={kategori}
+        pengguna={pengguna}
+        currentUserId={profilId}
+        onSuccess={() => router.refresh()}
       />
 
-      {/* Delete Confirmation Dialog */}
+      <SheetDetailPekerjaan
+        pekerjaanId={detailId}
+        open={detailId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailId(null);
+        }}
+        profilId={profilId}
+        onEdit={(id) => setEditId(id)}
+      />
+
+      <SheetEditPekerjaan
+        pekerjaanId={editId}
+        open={editId !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditId(null);
+        }}
+        kategori={kategori}
+        pengguna={pengguna}
+        currentUserId={profilId}
+        onSuccess={() => router.refresh()}
+      />
+
+      {/* Delete Single Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Hapus Pekerjaan</DialogTitle>
+            <DialogTitle>Hapus Pekerjaan?</DialogTitle>
             <DialogDescription>
-              Apakah Anda yakin ingin menghapus pekerjaan &quot;{selectedPekerjaan?.nama}&quot;? Tindakan ini tidak dapat dibatalkan.
+              Anda yakin ingin menghapus pekerjaan &quot;
+              {selectedPekerjaan?.nama}&quot;? Tindakan ini tidak dapat
+              dibatalkan.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteDialogOpen(false)}
+              disabled={isPending}
+            >
               Batal
             </Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={isPending}>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={isPending}
+            >
               {isPending ? "Menghapus..." : "Hapus"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Dialog Alasan untuk hasil Tertunda/Dibatalkan */}
+      {/* Bulk Delete Confirmation Dialog */}
+      <Dialog
+        open={bulkDeleteDialogOpen}
+        onOpenChange={setBulkDeleteDialogOpen}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus {selectedIds.size} Pekerjaan?</DialogTitle>
+            <DialogDescription>
+              Semua pekerjaan yang Anda pilih ({selectedIds.size} item) akan
+              dihapus dari daftar Re:Track.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setBulkDeleteDialogOpen(false)}
+              disabled={isPending}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleBulkDelete}
+              disabled={isPending}
+            >
+              {isPending ? "Menghapus..." : `Hapus ${selectedIds.size} Item`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog Alasan untuk Tertunda/Dibatalkan */}
       <Dialog open={alasanDialogOpen} onOpenChange={setAlasanDialogOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {selectedHasilType === "tertunda" ? "Tunda Pekerjaan" : "Batalkan Pekerjaan"}
+              {selectedHasilType === "tertunda"
+                ? "Tandai Tertunda"
+                : "Tandai Dibatalkan"}
             </DialogTitle>
             <DialogDescription>
               {selectedHasilType === "tertunda"
-                ? "Mohon berikan alasan mengapa pekerjaan ini ditunda dan tanggal penyelesaian yang diharapkan."
-                : "Mohon berikan alasan mengapa pekerjaan ini dibatalkan."}
+                ? "Silakan masukkan alasan mengapa pekerjaan ini tertunda dan tanggal penyelesaian yang diharapkan."
+                : "Silakan masukkan alasan mengapa pekerjaan ini dibatalkan."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -767,8 +1245,8 @@ export function DaftarPekerjaan({
                 id="alasan"
                 placeholder={
                   selectedHasilType === "tertunda"
-                    ? "Contoh: Menunggu konfirmasi dari pihak terkait..."
-                    : "Contoh: Pekerjaan tidak bisa dilanjutkan karena..."
+                    ? "Contoh: Menunggu dokumen dari divisi lain..."
+                    : "Contoh: Prioritas berubah..."
                 }
                 value={alasanInput}
                 onChange={(e) => setAlasanInput(e.target.value)}
@@ -779,7 +1257,8 @@ export function DaftarPekerjaan({
             {selectedHasilType === "tertunda" && (
               <div className="space-y-2">
                 <Label htmlFor="tanggalHarapan">
-                  Tanggal Penyelesaian yang Diharapkan <span className="text-destructive">*</span>
+                  Tanggal Penyelesaian yang Diharapkan{" "}
+                  <span className="text-destructive">*</span>
                 </Label>
                 <Input
                   id="tanggalHarapan"
@@ -792,15 +1271,17 @@ export function DaftarPekerjaan({
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAlasanDialogOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => setAlasanDialogOpen(false)}
+            >
               Batal
             </Button>
             <Button
-              variant={selectedHasilType === "dibatalkan" ? "destructive" : "default"}
               onClick={handleSubmitAlasan}
-              disabled={isPending || !alasanInput.trim()}
+              disabled={updatingHasilId !== null}
             >
-              {isPending ? "Menyimpan..." : selectedHasilType === "tertunda" ? "Tunda" : "Batalkan"}
+              {updatingHasilId !== null ? "Menyimpan..." : "Simpan"}
             </Button>
           </DialogFooter>
         </DialogContent>

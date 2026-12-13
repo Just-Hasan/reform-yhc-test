@@ -10,8 +10,14 @@ interface HalamanIsiSesiProps {
 export default async function HalamanIsiSesi({ params }: HalamanIsiSesiProps) {
   const profil = await ambilProfilSaya();
 
-  if (!profil || (profil.peran !== "super_admin" && profil.peran !== "hcm")) {
-    redirect("/");
+  const bolehSesi =
+    profil &&
+    (profil.peran === "super_admin" ||
+      profil.peran === "hcm" ||
+      profil.akses_sesi_satu_satu);
+
+  if (!bolehSesi) {
+    redirect("/beranda");
   }
 
   const { id } = await params;

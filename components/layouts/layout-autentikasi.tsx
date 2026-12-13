@@ -7,7 +7,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, Check } from "lucide-react";
-import { NAMA_ORGANISASI } from "@/lib/label-karir";
+import { LOGO_ORGANISASI, NAMA_ORGANISASI } from "@/lib/label-karir";
+import { ThemeToggle } from "@/components/shared/theme/theme-toggle";
 
 const POIN = [
   "Pekerjaan harian, proyek bertahap, dan kolaborasi",
@@ -26,23 +27,23 @@ export function LayoutAutentikasi({
 }) {
   return (
     <div className="grid min-h-svh bg-background selection:bg-secondary selection:text-secondary-foreground lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-      {/* Panel merek */}
-      <aside className="relative hidden overflow-hidden bg-primary p-12 text-primary-foreground lg:flex lg:flex-col xl:p-16">
+      {/* Panel merek — selalu deep navy YHC di mode terang & gelap */}
+      <aside className="relative hidden overflow-hidden bg-sidebar p-12 text-sidebar-foreground lg:flex lg:flex-col xl:p-16">
         <div
           aria-hidden
           className="pointer-events-none absolute -top-40 -right-40 size-[32rem] rounded-full border-[4rem] border-white/[0.04]"
         />
         <div
           aria-hidden
-          className="pointer-events-none absolute -bottom-28 -left-20 size-80 rounded-full border-[1.5rem] border-secondary/20"
+          className="pointer-events-none absolute -bottom-28 -left-20 size-80 rounded-full border-[1.5rem] border-secondary/25"
         />
 
         <Link
           href="/"
-          className="relative inline-flex w-fit items-center gap-2 rounded-lg text-sm text-primary-foreground/70 transition-colors hover:text-primary-foreground"
+          className="relative inline-flex w-fit items-center gap-2 rounded-lg text-sm text-sidebar-foreground/75 transition-colors hover:text-sidebar-foreground"
         >
           <ArrowLeft className="size-4" />
-          Beranda Re:Form
+          Beranda Publik
         </Link>
 
         <div className="relative my-auto max-w-md">
@@ -54,7 +55,7 @@ export function LayoutAutentikasi({
             {POIN.map((poin) => (
               <li
                 key={poin}
-                className="flex items-start gap-3 text-primary-foreground/80"
+                className="flex items-start gap-3 text-sidebar-foreground/85"
               >
                 <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
                   <Check className="size-3" strokeWidth={3} />
@@ -65,8 +66,8 @@ export function LayoutAutentikasi({
           </ul>
         </div>
 
-        <p className="relative text-sm text-primary-foreground/60">
-          Re:Form · Tim Human Capital {NAMA_ORGANISASI}
+        <p className="relative text-sm text-sidebar-foreground/60">
+          Tim Human Capital · {NAMA_ORGANISASI}
         </p>
       </aside>
 
@@ -80,17 +81,20 @@ export function LayoutAutentikasi({
             <ArrowLeft className="size-4" />
             Beranda
           </Link>
+          <ThemeToggle />
         </div>
 
         <div className="mx-auto my-auto w-full max-w-sm py-10">
-          <Image
-            src="/new-logo/logo-new.png"
-            alt="Re:Form Human Capital"
-            width={5644}
-            height={2722}
-            priority
-            className="-ml-2 h-16 w-auto"
-          />
+          <div className="inline-flex rounded-lg dark:bg-white/95 dark:px-3 dark:py-1.5">
+            <Image
+              src={LOGO_ORGANISASI.src}
+              alt={NAMA_ORGANISASI}
+              width={LOGO_ORGANISASI.lebar}
+              height={LOGO_ORGANISASI.tinggi}
+              priority
+              className="h-11 w-auto"
+            />
+          </div>
           <h1 className="mt-6 text-2xl font-semibold tracking-[-0.02em]">
             {judul}
           </h1>

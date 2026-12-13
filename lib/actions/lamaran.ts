@@ -5,9 +5,22 @@
 "use server";
 
 import { headers } from "next/headers";
-import { createHash, randomUUID } from "crypto";
-import { createClientPublik } from "@/lib/supabase/publik";
+import { createHash, randomBytes, randomUUID } from "crypto";
+import { createClientAdmin, type KlienAdmin } from "@/lib/supabase/admin";
 import { skemaLamaranInput } from "@/lib/schemas/lamaran";
+import { kirimEmailKonfirmasiLamaran } from "@/lib/email/notifikasi-lamaran";
+
+/** Hasilkan kode lacak unik non-tebak seperti "YHC-8K4M-92PA". */
+function buatKodeLacak(): string {
+  const alfabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const bytes = randomBytes(8);
+  let hasil = "";
+  for (let i = 0; i < 8; i += 1) {
+    hasil += alfabet[bytes[i] % alfabet.length];
+    if (i === 3) hasil += "-";
+  }
+  return `YHC-${hasil}`;
+}
 
 export type HasilOperasi<T = unknown> =
   | { berhasil: true; data?: T; pesan?: string }
@@ -17,7 +30,7 @@ const GALAT_GENERIK = "Terjadi kesalahan. Silakan coba lagi.";
 const MAKS_UKURAN_CV = 4 * 1024 * 1024; // 4 MB
 const MAKS_LAMARAN_PER_JAM = 5;
 
-type KlienDb = Awaited<ReturnType<typeof createClientPublik>>;
+type KlienDb = KlienAdmin;
 
 // =====================================================
 // Helpers
@@ -170,50 +183,6 @@ async function hapusCV(supabase: KlienDb, path: string): Promise<void> {
   }
 }
 
-/**
- * Kirim email konfirmasi lewat Resend.
- * Kegagalan hanya dicatat (tanpa data pribadi), tidak menggagalkan lamaran.
- */
-async function kirimEmailKonfirmasi(
-  email: string,
-  judulLowongan: string
-): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
-
-  if (!apiKey || !from) {
-    console.error("RESEND_API_KEY atau EMAIL_FROM belum dikonfigurasi");
-    return;
-  }
-
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to: email,
-      subject: `Lamaran Anda untuk "${judulLowongan}" sudah diterima`,
-      text: `Halo,
-
-Lamaran Anda untuk posisi "${judulLowongan}" sudah kami terima dan sedang dalam proses review.
-
-Kami akan menghubungi Anda jika ada informasi lebih lanjut.
-
-Salam,
-Tim Re:Form`,
-    }),
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!res.ok) {
-    // Hanya status, tanpa isi respons (bisa memuat alamat email)
-    console.error("Pengiriman email gagal, status:", res.status);
-  }
-}
-
 // =====================================================
 // Server Action
 // =====================================================
@@ -278,7 +247,7 @@ export async function applyToJob(
   const nama = data.nama.trim();
   const telepon = data.telepon.trim();
 
-  const supabase = await createClientPublik();
+  const supabase = createClientAdmin();
 
   // 4. Lowongan masih valid saat submit (terbit, tidak terhapus, belum
   //    kedaluwarsa menurut tanggal WITA)
@@ -342,16 +311,40 @@ export async function applyToJob(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // 7. Simpan lamaran (dilamar_di, status, dikecualikan_metrik: default DB)
-  const { error: insertError } = await supabase.from("lamaran").insert({
-    lowongan_id: lowongan.id,
-    nama,
-    email,
-    telepon,
-    path_cv: cvPath,
-    persetujuan_data_di: new Date().toISOString(),
-    ip_hash: ipHash,
-  });
+  // 7. Simpan lamaran beserta kode_lacak unik (fallback aman jika migrasi belum dijalankan)
+  const kodeLacak = buatKodeLacak();
+  let insertResult = await (supabase as any)
+    .from("lamaran")
+    .insert({
+      lowongan_id: lowongan.id,
+      nama,
+      email,
+      telepon,
+      path_cv: cvPath,
+      persetujuan_data_di: new Date().toISOString(),
+      ip_hash: ipHash,
+      kode_lacak: kodeLacak,
+    })
+    .select("id")
+    .single();
+
+  if (insertResult.error && insertResult.error.code === "42703") {
+    insertResult = await supabase
+      .from("lamaran")
+      .insert({
+        lowongan_id: lowongan.id,
+        nama,
+        email,
+        telepon,
+        path_cv: cvPath,
+        persetujuan_data_di: new Date().toISOString(),
+        ip_hash: ipHash,
+      })
+      .select("id")
+      .single();
+  }
+
+  const insertError = insertResult.error;
 
   if (insertError) {
     // Jangan tinggalkan CV yatim
@@ -366,15 +359,125 @@ export async function applyToJob(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
+  // Catat riwayat awal status 'baru' (best-effort)
+  const lamaranId = (insertResult.data as { id?: number } | null)?.id;
+  if (lamaranId) {
+    await (supabase as any).from("riwayat_status_lamaran").insert({
+      lamaran_id: lamaranId,
+      status_dari: null,
+      status_ke: "baru",
+    });
+  }
+
   // 8. Email konfirmasi: kegagalan tidak boleh menggagalkan lamaran
   try {
-    await kirimEmailKonfirmasi(email, lowongan.judul);
+    await kirimEmailKonfirmasiLamaran({
+      email,
+      nama,
+      judulLowongan: lowongan.judul,
+      kodeLacak,
+    });
   } catch {
     console.error("Pengiriman email konfirmasi gagal");
   }
 
   return {
     berhasil: true,
-    pesan: "Lamaran terkirim. Silakan cek email Anda untuk konfirmasi.",
+    data: { kodeLacak },
+    pesan: "Lamaran terkirim. Simpan kode pelacakan Anda untuk memantau proses rekrutmen.",
+  };
+}
+
+export interface DataLacakLamaran {
+  kodeLacak: string;
+  nama: string;
+  judulLowongan: string;
+  unitLowongan: string | null;
+  status: string;
+  dilamarDi: string;
+  diperbaruiDi: string;
+  riwayat: Array<{
+    statusKe: string;
+    catatan: string | null;
+    diubahDi: string;
+  }>;
+}
+
+/**
+ * Lacak status lamaran publik memakai kombinasi Kode Lacak + Email.
+ * Tidak memerlukan login dan tidak pernah membocorkan data kandidat lain.
+ */
+export async function lacakStatusLamaran(
+  kodeInput: string,
+  emailInput: string
+): Promise<HasilOperasi<DataLacakLamaran>> {
+  const kode = kodeInput.trim().toUpperCase();
+  const email = emailInput.trim().toLowerCase();
+
+  if (!kode || kode.length < 6 || !email || !email.includes("@")) {
+    return {
+      berhasil: false,
+      galat: "Masukkan kode pelacakan dan alamat email yang digunakan saat melamar.",
+    };
+  }
+
+  const supabase = createClientAdmin();
+
+  const { data, error } = await (supabase as any)
+    .from("lamaran")
+    .select(
+      `
+      id, kode_lacak, nama, status, dilamar_di, diperbarui_di,
+      lowongan:lowongan_id(judul, unit)
+    `
+    )
+    .eq("kode_lacak", kode)
+    .eq("email", email)
+    .maybeSingle();
+
+  if (error || !data) {
+    return {
+      berhasil: false,
+      galat: "Lamaran tidak ditemukan. Pastikan kode pelacakan dan email sudah sesuai.",
+    };
+  }
+
+  const { data: riwayatData } = await (supabase as any)
+    .from("riwayat_status_lamaran")
+    .select("status_ke, catatan, diubah_di")
+    .eq("lamaran_id", data.id)
+    .order("diubah_di", { ascending: true });
+
+  const lowongan = Array.isArray(data.lowongan)
+    ? data.lowongan[0]
+    : data.lowongan;
+
+  const riwayat =
+    Array.isArray(riwayatData) && riwayatData.length > 0
+      ? riwayatData.map((r: { status_ke: string; catatan: string | null; diubah_di: string }) => ({
+          statusKe: r.status_ke,
+          catatan: r.catatan,
+          diubahDi: r.diubah_di,
+        }))
+      : [
+          {
+            statusKe: data.status,
+            catatan: null,
+            diubahDi: data.dilamar_di,
+          },
+        ];
+
+  return {
+    berhasil: true,
+    data: {
+      kodeLacak: data.kode_lacak,
+      nama: data.nama,
+      judulLowongan: lowongan?.judul ?? "Posisi",
+      unitLowongan: lowongan?.unit ?? null,
+      status: data.status,
+      dilamarDi: data.dilamar_di,
+      diperbaruiDi: data.diperbarui_di ?? data.dilamar_di,
+      riwayat,
+    },
   };
 }

@@ -2,7 +2,7 @@
 
 import z from "zod";
 import { skemaTahap, skemaUpdateTahap } from "../schemas";
-import { createClient } from "../supabase";
+import { createClient } from "../supabase/server";
 import { HasilOperasi } from "./pekerjaan";
 import { revalidatePath } from "next/cache";
 

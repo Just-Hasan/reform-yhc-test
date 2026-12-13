@@ -90,8 +90,8 @@ async function cekAksesRekrutmen(): Promise<{
 }
 
 /**
- * Ambil opsi ringkas lowongan (hanya id & judul) untuk dropdown filter.
- * Jauh lebih ringan daripada `getJobPostingList` yang menarik deskripsi & persyaratan penuh.
+ * Ambil opsi ringkas lowongan (hanya id & judul) untuk dropdown filter pelamar.
+ * Mengecualikan draft agar draft kosong seperti "Lowongan Baru" tidak mengotori filter.
  */
 export async function ambilOpsiLowongan(): Promise<
   { id: number; judul: string }[]
@@ -104,6 +104,7 @@ export async function ambilOpsiLowongan(): Promise<
     .from("lowongan")
     .select("id, judul")
     .is("dihapus_di", null)
+    .neq("status", "draft")
     .order("dibuat_di", { ascending: false })
     .limit(100);
 
@@ -964,8 +965,50 @@ export async function validasiTiptapJson(
 export async function canDeleteJobPosting(
   id: number
 ): Promise<{ canDelete: boolean; reason?: string }> {
-  // Placeholder - di tahap berikutnya akan dicek apakah ada lamaran
-  // Untuk saat ini, selalu bisa dihapus
   void id;
   return { canDelete: true };
+}
+
+/**
+ * Hapus banyak lowongan sekaligus (soft delete).
+ */
+export async function deleteManyJobPostings(
+  ids: number[]
+): Promise<HasilOperasi<{ jumlah: number }>> {
+  const { punyaAkses } = await cekAksesRekrutmen();
+  if (!punyaAkses) {
+    return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
+  }
+
+  const validIds = ids.filter((id) => Number.isInteger(id) && id > 0);
+  if (validIds.length === 0 || validIds.length > 100) {
+    return {
+      berhasil: false,
+      galat: "Pilih antara 1 hingga 100 lowongan untuk dihapus",
+    };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("lowongan")
+    .update({ dihapus_di: new Date().toISOString() })
+    .in("id", validIds)
+    .is("dihapus_di", null);
+
+  if (error) {
+    return {
+      berhasil: false,
+      galat: `Gagal menghapus lowongan: ${error.message}`,
+    };
+  }
+
+  revalidatePath("/rekrutmen/lowongan");
+  revalidatePath("/rekrutmen/pelamar");
+  revalidatePath("/karir");
+
+  return {
+    berhasil: true,
+    data: { jumlah: validIds.length },
+    pesan: `${validIds.length} lowongan berhasil dihapus`,
+  };
 }

@@ -187,11 +187,13 @@ export function EditTahapDialog({ tahap, pekerjaanId, seriId, onSuccess }: EditT
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger>
-          <Button variant="ghost" size="icon" className="size-8">
-            <Pencil className="size-4" />
-          </Button>
-        </DialogTrigger>
+        <DialogTrigger
+          render={
+            <Button variant="ghost" size="icon" className="size-8">
+              <Pencil className="size-4" />
+            </Button>
+          }
+        />
         <DialogContent className="sm:max-w-[500px]">
           <form onSubmit={handleSubmit}>
             <DialogHeader>
