@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import {
   TabsSesi,
-} from "@/components/sesi-satu-satu/tabs-sesi";
-import { TombolEksporData } from "@/components/sesi-satu-satu/tombol-ekspor";
-import type { IsuTindakLanjut } from "@/components/sesi-satu-satu/follow-up-list";
+} from "@/components/features/sesi-satu-satu/list/tabs-sesi";
+import { TombolEksporData } from "@/components/features/sesi-satu-satu/recap/tombol-ekspor";
+import type { IsuTindakLanjut } from "@/components/features/sesi-satu-satu/list/follow-up-list";
 import {
   ambilDaftarProfil,
   ambilDaftarSesi,

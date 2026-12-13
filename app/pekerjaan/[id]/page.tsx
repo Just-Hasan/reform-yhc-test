@@ -12,15 +12,16 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
 
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ambilDetailPekerjaan } from "@/lib/supabase/queries/pekerjaan";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { ActionButtons, TahapList } from "@/components/organisms";
-import { LoadingDetail } from "@/components/loading";
+import { ActionButtons } from "@/components/features/pekerjaan/action-buttons";
+import { TahapList } from "@/components/features/pekerjaan/tahap-list";
+import { LoadingDetail } from "@/components/shared/feedback/loading";
 import { ambilSeriPekerjaan } from "@/lib/actions/pekerjaan";
 import {
   ArrowLeft,
@@ -39,7 +40,7 @@ import {
   DetailInfoSkeleton,
   TahapContentSkeleton,
   SidebarSkeleton,
-} from "@/components/suspense-detail";
+} from "@/components/features/pekerjaan/suspense-detail";
 
 interface Props {
   params: Promise<{ id: string }>;

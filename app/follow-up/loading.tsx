@@ -1,4 +1,4 @@
-import { GridSkeleton } from "@/components/follow-up/skeleton";
+import { GridSkeleton } from "@/components/features/follow-up/skeleton";
 
 export default function Loading() {
   return (

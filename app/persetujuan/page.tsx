@@ -11,7 +11,7 @@ import { ambilAntreanPersetujuan } from "@/lib/supabase/queries/pekerjaan";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import { adalahSuperAdminAtauHcm } from "@/lib/supabase/profil";
 import { redirect } from "next/navigation";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 
 export default async function HalamanPersetujuan() {
   // Cek apakah user adalah HCM atau Super Admin

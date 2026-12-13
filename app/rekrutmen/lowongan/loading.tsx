@@ -2,7 +2,7 @@
  * Loading state untuk halaman daftar lowongan
  */
 
-import { GridSkeleton } from "@/components/rekrutmen/skeleton";
+import { GridSkeleton } from "@/components/features/rekrutmen/skeleton";
 
 export default function Loading() {
   return (

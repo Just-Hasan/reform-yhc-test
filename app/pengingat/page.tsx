@@ -18,11 +18,11 @@ import {
   ambilPengaturan,
   ambilPengaturanPekerjaanHarian,
 } from "@/lib/actions/pengingat";
-import { FormPengaturan } from "@/components/form-pengingat";
+import { FormPengaturan } from "@/components/features/pengingat/form-pengingat";
 import {
   FormPengaturanPekerjaanHarian,
-} from "@/components/form-pengingat-pekerjaan-harian";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+} from "@/components/features/pengingat/form-pengingat-pekerjaan-harian";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 
 export default async function HalamanPengingat() {
   const profil = await ambilProfilSaya();

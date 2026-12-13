@@ -3,10 +3,10 @@
  */
 
 import { redirect, notFound } from "next/navigation";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import { getJobPostingById } from "@/lib/actions/rekrutmen";
-import { FormLowongan } from "@/components/rekrutmen/form-lowongan";
+import { FormLowongan } from "@/components/features/rekrutmen/form-lowongan";
 
 interface HalamanUbahLowonganProps {
   params: Promise<{ id: string }>;

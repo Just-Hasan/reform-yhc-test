@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import { ambilDaftarKegiatan } from "@/lib/supabase/queries/kegiatan";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { KalenderKegiatan } from "@/components/kalender-kegiatan";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import { KalenderKegiatan } from "@/components/features/kegiatan/kalender-kegiatan";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 
 async function HalamanKalenderContent({
   canWrite,

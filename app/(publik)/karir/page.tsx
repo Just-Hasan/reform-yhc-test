@@ -10,8 +10,8 @@ import {
   ambilJenisKontrak,
   ambilModelKerja,
 } from "@/lib/supabase/queries/karir";
-import { KartuLowongan } from "@/components/karir/kartu-lowongan";
-import { FormPencarian } from "@/components/karir/form-pencarian";
+import { KartuLowongan } from "@/components/features/karir/kartu-lowongan";
+import { FormPencarian } from "@/components/features/karir/form-pencarian";
 import {
   LABEL_JENIS_KONTRAK,
   LABEL_MODEL_KERJA,

@@ -15,8 +15,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
-import { AksiStatusLamaran } from "@/components/rekrutmen/aksi-status-lamaran";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
+import { AksiStatusLamaran } from "@/components/features/rekrutmen/aksi-status-lamaran";
 import { Button } from "@/components/ui/button";
 import {
   Card,

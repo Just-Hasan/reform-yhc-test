@@ -3,9 +3,9 @@
  */
 
 import { redirect } from "next/navigation";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { FormLowongan } from "@/components/rekrutmen/form-lowongan";
+import { FormLowongan } from "@/components/features/rekrutmen/form-lowongan";
 
 export default async function HalamanLowonganBaru() {
   const profil = await ambilProfilSaya();

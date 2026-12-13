@@ -1,6 +1,6 @@
 import { Metadata } from "next";
-import { LoginForm } from "@/components/organisms/forms/login-form";
-import { LayoutAutentikasi } from "@/components/templates/layout-autentikasi";
+import { LoginForm } from "@/components/features/auth/login-form";
+import { LayoutAutentikasi } from "@/components/layouts/layout-autentikasi";
 
 export const metadata: Metadata = {
   title: "Masuk – Re:Form",
