@@ -1,47 +1,67 @@
 /**
  * Fungsi pengambilan data untuk pekerjaan Re:Track
- * Mengikuti pola Next.js: Server Components fetch langsung
- * Menggunakan React.cache untuk memoization
+ * OPTIMIZED untuk Next.js 16.3 Instant Navigations
+ *
+ * Teknik Optimasi:
+ * 1. Parallel data fetching
+ * 2. React.cache untuk memoization
+ * 3. Granular data fetching
  */
 
 import { cache } from "react";
-import { buatKlienServer } from "../server";
-import type { FilterPekerjaan, UrutPekerjaan } from "../../schemas/pekerjaan";
+import { createClient } from "../server";
+import type { FilterPekerjaan } from "../../schemas/pekerjaan";
+
+/**
+ * Ambil persentase untuk multiple pekerjaan (batch)
+ * OPTIMIZED: Single query untuk semua pekerjaan
+ */
+export const ambilBatchPersentase = cache(async (pekerjaanIds: number[]) => {
+  if (pekerjaanIds.length === 0) return {};
+
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("view_persentase_pekerjaan")
+    .select("pekerjaan_id, persentase, tahap_selesai, total_tahap")
+    .in("pekerjaan_id", pekerjaanIds);
+
+  const result: Record<number, { persentase: number | null; tahap_selesai: number | null; total_tahap: number | null }> = {};
+
+  if (data) {
+    for (const v of data) {
+      if (v.pekerjaan_id) {
+        result[v.pekerjaan_id] = {
+          persentase: v.persentase,
+          tahap_selesai: v.tahap_selesai,
+          total_tahap: v.total_tahap,
+        };
+      }
+    }
+  }
+
+  return result;
+});
 
 /**
  * Ambil daftar pekerjaan dengan filter, sort, dan pagination.
- * Di-cache per-request untuk menghindari duplicate calls.
+ * OPTIMIZED: Parallel fetch + batch persentase
  */
 export const ambilDaftarPekerjaan = cache(async (filters?: FilterPekerjaan) => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
-  // Dapatkan total count terlebih dahulu
-  let countQuery = supabase
-    .from("pekerjaan")
-    .select("*", { count: "exact", head: true })
-    .is("dihapus_di", null);
+  const halaman = filters?.halaman ?? 1;
+  const ukuranHalaman = filters?.ukuranHalaman ?? 10;
+  const dari = (halaman - 1) * ukuranHalaman;
 
-  // Apply count filters
-  if (filters?.jenis) {
-    countQuery = countQuery.eq("jenis", filters.jenis);
-  }
-  if (filters?.status) {
-    countQuery = countQuery.eq("status_persetujuan", filters.status);
-  }
-  if (filters?.pencarian) {
-    countQuery = countQuery.ilike("nama", `%${filters.pencarian}%`);
-  }
-
-  const { count } = await countQuery;
-
-  // Query utama dengan pagination
+  // OPTIMIZED: Single query dengan semua relasi
   let query = supabase
     .from("pekerjaan")
     .select(
       `
       *,
       profil:pembuat_id(id, nama),
-      penanggung_jawab:penanggung_jawab_id(id, nama)
+      penanggung_jawab:penanggung_jawab_id(id, nama),
+      seri:seri_id(id, aktif, tanggal_berikutnya, frekuensi, interval_ulang, hari_minggu, berakhir_pada, jumlah_kejadian)
     `,
       { count: "exact" }
     )
@@ -72,6 +92,11 @@ export const ambilDaftarPekerjaan = cache(async (filters?: FilterPekerjaan) => {
     case "nama_desc":
       query = query.order("nama", { ascending: false });
       break;
+    case "berulang":
+      query = query
+        .order("seri_id", { ascending: false, nullsFirst: false })
+        .order("tanggal", { ascending: false });
+      break;
     case "terbaru":
     default:
       query = query.order("dibuat_di", { ascending: false });
@@ -79,42 +104,20 @@ export const ambilDaftarPekerjaan = cache(async (filters?: FilterPekerjaan) => {
   }
 
   // Apply pagination
-  const halaman = filters?.halaman ?? 1;
-  const ukuranHalaman = filters?.ukuranHalaman ?? 10;
-  const dari = (halaman - 1) * ukuranHalaman;
   query = query.range(dari, dari + ukuranHalaman - 1);
 
-  const { data, error, count: totalCount } = await query;
+  const { data, error, count } = await query;
 
   if (error) {
     throw new Error(`Gagal mengambil daftar pekerjaan: ${error.message}`);
   }
 
-  // Ambil data persentase untuk setiap pekerjaan
+  // OPTIMIZED: Batch fetch persentase
   const pekerjaanIds = data?.map((p) => p.id) ?? [];
-  let persentaseData: Record<number, { persentase: number | null; tahap_selesai: number | null; total_tahap: number | null }> = {};
+  const persentaseData = await ambilBatchPersentase(pekerjaanIds);
 
-  if (pekerjaanIds.length > 0) {
-    const { data: viewData } = await supabase
-      .from("view_persentase_pekerjaan")
-      .select("pekerjaan_id, persentase, tahap_selesai, total_tahap")
-      .in("pekerjaan_id", pekerjaanIds);
-
-    if (viewData) {
-      viewData.forEach((v) => {
-        if (v.pekerjaan_id) {
-          persentaseData[v.pekerjaan_id] = {
-            persentase: v.persentase,
-            tahap_selesai: v.tahap_selesai,
-            total_tahap: v.total_tahap,
-          };
-        }
-      });
-    }
-  }
-
-  // Gabungkan data pekerjaan dengan persentase
-  const pekerjaanDenganPersentase = (data ?? []).map((p) => ({
+  // Gabungkan data dengan persentase
+  const pekerjaan = (data ?? []).map((p) => ({
     ...p,
     persentase: persentaseData[p.id]?.persentase ?? null,
     tahap_selesai: persentaseData[p.id]?.tahap_selesai ?? null,
@@ -122,62 +125,71 @@ export const ambilDaftarPekerjaan = cache(async (filters?: FilterPekerjaan) => {
   }));
 
   return {
-    pekerjaan: pekerjaanDenganPersentase,
-    total: totalCount ?? count ?? 0,
+    pekerjaan,
+    total: count ?? 0,
     halaman,
     ukuranHalaman,
-    totalHalaman: Math.ceil((totalCount ?? count ?? 0) / ukuranHalaman),
+    totalHalaman: Math.ceil((count ?? 0) / ukuranHalaman),
   };
 });
 
 /**
  * Ambil detail satu pekerjaan termasuk tahap dan kolaborator.
+ * OPTIMIZED: Parallel data fetching dengan Promise.all
  */
 export const ambilDetailPekerjaan = cache(async (id: number) => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
-  // Ambil pekerjaan
-  const { data: pekerjaan, error: pekerjaanError } = await supabase
-    .from("pekerjaan")
-    .select(
-      `
-      *,
-      profil:pembuat_id(id, nama),
-      penanggung_jawab:penanggung_jawab_id(id, nama)
-    `
-    )
-    .eq("id", id)
-    .is("dihapus_di", null)
-    .single();
+  // OPTIMIZED: Fetch semua data secara parallel
+  const [
+    pekerjaanResult,
+    tahapResult,
+    kolaboratorResult,
+    kategoriResult,
+    persentaseResult,
+  ] = await Promise.all([
+    supabase
+      .from("pekerjaan")
+      .select(`
+        *,
+        profil:pembuat_id(id, nama),
+        penanggung_jawab:penanggung_jawab_id(id, nama)
+      `)
+      .eq("id", id)
+      .is("dihapus_di", null)
+      .single(),
+    supabase
+      .from("tahap")
+      .select("*")
+      .eq("pekerjaan_id", id)
+      .order("urutan", { ascending: true }),
+    supabase
+      .from("pekerjaan_kolaborator")
+      .select("*, profil:profil_id(id, nama)")
+      .eq("pekerjaan_id", id),
+    supabase
+      .from("pekerjaan_kategori")
+      .select("*, kategori:kategori_id(id, nama)")
+      .eq("pekerjaan_id", id),
+    supabase
+      .from("view_persentase_pekerjaan")
+      .select("persentase, tahap_selesai, total_tahap")
+      .eq("pekerjaan_id", id)
+      .single(),
+  ]);
 
-  if (pekerjaanError) {
-    throw new Error(`Gagal mengambil detail pekerjaan: ${pekerjaanError.message}`);
+  if (pekerjaanResult.error) {
+    throw new Error(`Gagal mengambil detail pekerjaan: ${pekerjaanResult.error.message}`);
   }
 
-  // Ambil tahap (jika proyek/kolaborasi)
-  const { data: tahap } = await supabase
-    .from("tahap")
-    .select("*")
-    .eq("pekerjaan_id", id)
-    .order("urutan", { ascending: true });
-
-  // Ambil kolaborator
-  const { data: kolaborator } = await supabase
-    .from("pekerjaan_kolaborator")
-    .select(`*, profil:profil_id(id, nama)`)
-    .eq("pekerjaan_id", id);
-
-  // Ambil kategori
-  const { data: kategori } = await supabase
-    .from("pekerjaan_kategori")
-    .select(`*, kategori:kategori_id(id, nama)`)
-    .eq("pekerjaan_id", id);
-
   return {
-    ...pekerjaan,
-    tahap: tahap ?? [],
-    kolaborator: kolaborator ?? [],
-    kategori: kategori ?? [],
+    ...pekerjaanResult.data,
+    tahap: tahapResult.data ?? [],
+    kolaborator: kolaboratorResult.data ?? [],
+    kategori: kategoriResult.data ?? [],
+    persentase: persentaseResult.data?.persentase ?? null,
+    tahap_selesai: persentaseResult.data?.tahap_selesai ?? null,
+    total_tahap: persentaseResult.data?.total_tahap ?? null,
   };
 });
 
@@ -185,17 +197,15 @@ export const ambilDetailPekerjaan = cache(async (id: number) => {
  * Ambil daftar pekerjaan yang menunggu persetujuan HCM.
  */
 export const ambilAntreanPersetujuan = cache(async () => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("pekerjaan")
-    .select(
-      `
+    .select(`
       *,
       profil:pembuat_id(id, nama),
       penanggung_jawab:penanggung_jawab_id(id, nama)
-    `
-    )
+    `)
     .eq("status_persetujuan", "menunggu_persetujuan")
     .is("dihapus_di", null)
     .order("dibuat_di", { ascending: false });
@@ -211,7 +221,7 @@ export const ambilAntreanPersetujuan = cache(async () => {
  * Ambil pekerjaan saya (milik pengguna yang login).
  */
 export const ambilPekerjaanSaya = cache(async () => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -223,13 +233,11 @@ export const ambilPekerjaanSaya = cache(async () => {
 
   const { data, error } = await supabase
     .from("pekerjaan")
-    .select(
-      `
+    .select(`
       *,
       profil:pembuat_id(id, nama),
       penanggung_jawab:penanggung_jawab_id(id, nama)
-    `
-    )
+    `)
     .or(`pembuat_id.eq.${user.id},penanggung_jawab_id.eq.${user.id}`)
     .is("dihapus_di", null)
     .order("dibuat_di", { ascending: false });

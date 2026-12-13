@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { buatKlienServer } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 
 /**
  * Tipe hasil operasi autentikasi
@@ -12,12 +12,13 @@ export type HasilAutentikasi =
 
 /**
  * Login dengan email dan password.
+ * Jika berhasil, langsung redirect ke /pekerjaan.
  */
 export async function login(
   email: string,
   password: string
 ): Promise<HasilAutentikasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { error } = await supabase.auth.signInWithPassword({
     email,
@@ -31,7 +32,9 @@ export async function login(
     };
   }
 
-  return { berhasil: true };
+  // redirect() bekerja dengan melempar error khusus,
+  // jadi harus berada di luar try/catch
+  redirect("/pekerjaan");
 }
 
 /**
@@ -43,7 +46,7 @@ export async function register(
   password: string,
   nama: string
 ): Promise<HasilAutentikasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   // 1. Daftar akun di auth.users
   const { error: signUpError } = await supabase.auth.signUp({
@@ -98,7 +101,7 @@ export async function register(
  * Logout - hapus sesi.
  */
 export async function logout(): Promise<void> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
   await supabase.auth.signOut();
 }
 
@@ -110,8 +113,8 @@ export async function redirectKeLogin(): Promise<never> {
 }
 
 /**
- * Redirect ke halaman utama.
+ * Redirect ke halaman utama setelah login.
  */
 export async function redirectKeHome(): Promise<never> {
-  redirect("/");
+  redirect("/pekerjaan");
 }

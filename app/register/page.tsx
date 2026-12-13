@@ -1,11 +1,19 @@
-import { RegisterForm } from "@/components/organisms/forms/register-form"
+import { Metadata } from "next";
+import { RegisterForm } from "@/components/features/auth/register-form";
+import { LayoutAutentikasi } from "@/components/layouts/layout-autentikasi";
 
-export default function Page() {
+export const metadata: Metadata = {
+  title: "Daftar – Re:Form",
+  description: "Buat akun baru di Re:Form",
+};
+
+export default function RegisterPage() {
   return (
-    <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
-      <div className="w-full max-w-sm">
-        <RegisterForm />
-      </div>
-    </div>
-  )
+    <LayoutAutentikasi
+      judul="Buat akun Re:Form"
+      deskripsi="Isi data di bawah ini untuk mulai melacak pekerjaan tim."
+    >
+      <RegisterForm />
+    </LayoutAutentikasi>
+  );
 }

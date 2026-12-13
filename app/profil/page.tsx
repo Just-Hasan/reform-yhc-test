@@ -6,9 +6,9 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { PushNotificationSettings } from "@/components/push-notification-settings";
+import { PushNotificationSettings } from "@/components/shared/pwa/push-notification-settings";
 
 export default async function HalamanProfil() {
   const profil = await ambilProfilSaya();
@@ -47,19 +47,14 @@ export default async function HalamanProfil() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <p className="text-sm font-medium text-muted-foreground">ID</p>
-              <p className="text-sm font-mono">{profil.id}</p>
-            </div>
-          </CardContent>
+         
         </Card>
 
         <Separator />
 
         <Card>
           <CardHeader>
-            <CardTitle>🔔 Pengaturan Notifikasi</CardTitle>
+            <CardTitle>Pengaturan Notifikasi</CardTitle>
             <CardDescription>
               Aktifkan notifikasi push untuk menerima informasi penting di HP Anda
             </CardDescription>

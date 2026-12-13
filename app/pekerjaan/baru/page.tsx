@@ -8,8 +8,8 @@ import Link from "next/link";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { Loader2 } from "lucide-react";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
-import { FormulirPekerjaan } from "@/components/organisms";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
+import { FormulirPekerjaan } from "@/components/features/pekerjaan/formulir-pekerjaan";
 import { ambilDaftarKategori } from "@/lib/supabase/queries/kategori";
 import { ambilOpsiKolaborator, ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 
@@ -37,7 +37,7 @@ async function FormulirPekerjaanContent() {
           </div>
         </div>
       </div>
-      <div className="max-w-2xl">
+      <div className="max-w-3xl mx-auto">
         <FormulirPekerjaan
           kategori={kategori}
           pengguna={pengguna}

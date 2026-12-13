@@ -4,3 +4,4 @@
 
 export * from "./pekerjaan";
 export * from "./kategori";
+export * from "./rekrutmen";

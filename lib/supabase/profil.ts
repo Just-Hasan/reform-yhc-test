@@ -1,12 +1,12 @@
 import { cookies } from "next/headers";
-import { buatKlienServer } from "./server";
+import { createClient } from "./server";
 
 /**
  * Ambil profil pengguna yang sedang login dari database.
  * Menggabungkan data dari auth.users dan tabel profil.
  */
 export async function ambilProfil() {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -71,7 +71,7 @@ export async function adalahSuperAdminAtauHcm(): Promise<boolean> {
  * Ambil daftar semua pengguna (untuk admin).
  */
 export async function ambilDaftarPengguna() {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("profil")

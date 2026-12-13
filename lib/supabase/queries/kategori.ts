@@ -4,14 +4,14 @@
  */
 
 import { cache } from "react";
-import { buatKlienServer } from "../server";
+import { createClient } from "../server";
 
 /**
  * Ambil daftar semua kategori.
  * Di-cache per-request untuk menghindari duplicate calls.
  */
 export const ambilDaftarKategori = cache(async () => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("kategori")
@@ -29,7 +29,7 @@ export const ambilDaftarKategori = cache(async () => {
  * Ambil satu kategori berdasarkan ID.
  */
 export const ambilKategori = cache(async (id: number) => {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("kategori")

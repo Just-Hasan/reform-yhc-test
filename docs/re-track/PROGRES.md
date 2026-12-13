@@ -18,6 +18,7 @@ Dokumen ini melacak pengembangan fitur Re:Track untuk sistem Re:Form.
 | 9 | ✅ Selesai | Fitur tambahan 25 September 2026 |
 | 10 | ✅ Selesai | Search, Sort, Pagination |
 | 11 | ✅ Selesai | Push Notifications & PWA |
+| 12 | ✅ Selesai | Modul Sesi Satu-Satu (One-on-One) Human Capital |
 
 ## Spesifikasi yang Disepakati
 
@@ -50,6 +51,30 @@ Dokumen ini melacak pengembangan fitur Re:Track untuk sistem Re:Form.
 - Tahap dibatalkan dikeluarkan dari penyebut
 
 ## Changelog
+
+### Fase 12 - Modul Sesi Satu-Satu (One-on-One) Human Capital (2026-10-23)
+
+**Database** (`supabase/migrations/20261023040040_sesi_satu_satu.sql`):
+- Tabel `unit_kerja`, `sesi_satu_satu`, `sesi_identitas`, `sesi_skor`, `sesi_isu`
+- RLS: hanya pembuat sesi (super_admin/hcm) yang dapat membaca dan mengubah sesinya
+- Fungsi `rekap_sesi_satu_satu` dengan ambang anonimitas 5 yang ditegakkan di SQL
+- Trigger soft delete yang menghapus nama penutur secara permanen
+
+**Lapisan aplikasi:**
+- `lib/sesi-satu-satu.ts` - konstanta instrumen, tipe baris, dan pembuat narasi rekap
+- `lib/schemas/sesi-satu-satu.ts` - skema zod per langkah (strict)
+- `lib/actions/sesi-satu-satu.ts` - query per fase dan server action
+
+**Antarmuka:**
+- `app/sesi-satu-satu` - satu halaman dengan tiga tab: sesi, tindak lanjut isu, rekap anonim
+- `app/sesi-satu-satu/[id]/isi` - form berstepper enam langkah
+- `components/sesi-satu-satu` - stepper ReUI, enam langkah, daftar, rekap
+- Fase sesi: persiapan -> serah ke karyawan (skor + nilai) -> serah kembali (percakapan + isu + tinjau)
+- Selama fase karyawan, judul dan isi langkah pemandu tidak dimuat ke klien
+
+**Catatan:**
+- `SKRIP_KERAHASIAAN` sudah berisi naskah draf untuk pengujian, wajib disetujui sebelum dipakai produksi
+- `lib/supabase/types.ts` perlu di-generate ulang setelah migration di-push
 
 ### Fase 10 - Search, Sort & Pagination (2026-09-26)
 

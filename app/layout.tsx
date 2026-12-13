@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/toaster";
-import { ServiceWorkerRegistration } from "@/components/service-worker-registration";
+import { ServiceWorkerRegistration } from "@/components/shared/pwa/service-worker-registration";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -14,7 +14,6 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "Re:Form - Re:Track",
   description: "Sistem pelacakan pekerjaan Human Capital",
-  manifest: "/manifest.ts",
   icons: {
     icon: "/icon.svg",
   },

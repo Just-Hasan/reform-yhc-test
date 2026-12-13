@@ -5,7 +5,7 @@
  * Hanya export async functions
  */
 
-import { buatKlienServer } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { skemaKategoriInput, type HasilOperasi } from "@/lib/schemas/kategori";
 
@@ -13,7 +13,7 @@ import { skemaKategoriInput, type HasilOperasi } from "@/lib/schemas/kategori";
  * Tambah kategori baru.
  */
 export async function tambahKategori(input: unknown): Promise<HasilOperasi<{ id: number }>> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const hasilValidasi = skemaKategoriInput.safeParse(input);
   if (!hasilValidasi.success) {
@@ -52,7 +52,7 @@ export async function tambahKategori(input: unknown): Promise<HasilOperasi<{ id:
  * Update kategori.
  */
 export async function updateKategori(id: number, input: unknown): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const hasilValidasi = skemaKategoriInput.partial().safeParse(input);
   if (!hasilValidasi.success) {
@@ -82,7 +82,7 @@ export async function updateKategori(id: number, input: unknown): Promise<HasilO
  * Hapus kategori.
  */
 export async function hapusKategori(id: number): Promise<HasilOperasi> {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
 
   const { error } = await supabase.from("kategori").delete().eq("id", id);
 

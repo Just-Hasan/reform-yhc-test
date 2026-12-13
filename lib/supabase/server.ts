@@ -1,17 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { lingkungan } from "../lingkungan";
+import { gabungOpsiCookie } from "@/supabase/helper/opsi-cookie";
 
 /**
  * Konfigurasi untuk klien Supabase server-side.
  * Menggunakan cookie untuk menyimpan dan mengambil sesi.
  */
-export async function buatKlienServer() {
+export async function createClient() {
   const cookieStore = await cookies();
 
   return createServerClient(
-    lingkungan.NEXT_PUBLIC_SUPABASE_URL,
-    lingkungan.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
       cookies: {
         getAll() {
@@ -20,11 +20,11 @@ export async function buatKlienServer() {
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
+              cookieStore.set(name, value, gabungOpsiCookie(options))
             );
           } catch {
-            // Handler error ketika set cookie di Server Component
-            // Error ini bisa diabaikan dalam konteks tertentu
+            // Dipanggil dari Server Component: abaikan,
+            // proxy yang bertugas me-refresh sesi.
           }
         },
       },
@@ -33,19 +33,19 @@ export async function buatKlienServer() {
 }
 
 /**
- * Fungsi helper untuk mendapatkan sesi saat ini di server.
- * Gunakan di Server Components atau Server Actions.
+ * Ambil sesi dari cookie. JANGAN dipakai untuk keputusan akses,
+ * karena tidak diverifikasi ke server Auth. Gunakan ambilPengguna().
  */
 export async function ambilSesi() {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
   return supabase.auth.getSession();
 }
 
 /**
- * Fungsi helper untuk mendapatkan pengguna yang terautentikasi.
- * Jika tidak ada sesi, возвращает null.
+ * Ambil pengguna yang terautentikasi (diverifikasi ke server Auth).
+ * Jika tidak ada sesi, hasilnya berisi error dan user null.
  */
 export async function ambilPengguna() {
-  const supabase = await buatKlienServer();
+  const supabase = await createClient();
   return supabase.auth.getUser();
 }

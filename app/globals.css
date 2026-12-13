@@ -1,3 +1,6 @@
+@import '../styles/_variables.scss';
+@import '../styles/_keyframe-animations.scss';
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -55,7 +58,7 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.55 0.15 265); /* #2c2d4b - primary sidebar color */
+  --primary: oklch(0.22 0.04 265); /* #2c2d4b - primary sidebar color */
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.85 0.18 85); /* #f3c429 - secondary/accent color */
   --secondary-foreground: oklch(0.205 0 0);
@@ -126,5 +129,42 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+
+/* Landing page: satu momen gerak — tahap Re:Track tercentang berurutan. */
+@media (prefers-reduced-motion: no-preference) {
+  .landing-tahap {
+    animation: landing-tahap 600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .landing-progres {
+    transform-origin: left;
+    animation: landing-progres 1100ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both;
+  }
+  .landing-notifikasi {
+    animation: landing-notifikasi 700ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both;
+  }
+}
+
+@keyframes landing-tahap {
+  from {
+    opacity: 0.25;
+    transform: scale(0.55);
+    filter: blur(2px);
+  }
+}
+
+@keyframes landing-progres {
+  from {
+    transform: scaleX(0.1);
+  }
+}
+
+@keyframes landing-notifikasi {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(4px);
   }
 }

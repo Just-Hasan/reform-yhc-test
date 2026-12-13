@@ -18,6 +18,14 @@ const envSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(1, {
     message: "SUPABASE_SECRET_KEY tidak boleh kosong",
   }),
+  // Cloudflare Turnstile
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: z.string().optional(),
+  TURNSTILE_SECRET_KEY: z.string().optional(),
+  // Resend email
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
+  // IP hash salt untuk rate limiting
+  IP_HASH_SALT: z.string().optional(),
 });
 
 /**

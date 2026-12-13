@@ -10,8 +10,8 @@
  */
 
 // Klien
-export { buatKlienPeramban, klienPeramban } from "./peramban";
-export { buatKlienServer, ambilSesi, ambilPengguna } from "./server";
+export { createClient } from "./client";
+export { createClient as createServerClient, ambilSesi, ambilPengguna } from "./server";
 
 // Autentikasi
 export { login, register, logout, redirectKeLogin, redirectKeHome } from "./autentikasi";
