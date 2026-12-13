@@ -43,10 +43,11 @@ const RUTE_DILINDUNGI = [
   "/pengingat",
   "/rekrutmen",
   "/sesi-satu-satu",
+  "/kinerja",
 ];
 
 // Rute yang hanya bisa diakses saat BELUM login
-const RUTE_PUBLIK = ["/login", "/register"];
+const RUTE_PUBLIK = ["/login"];
 
 /**
  * Redirect sambil membawa cookie hasil refresh token.
@@ -108,8 +109,9 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  // 4. Cek pengguna memakai getClaims() (verifikasi lokal via JWKS bila asymmetric,
-  // fallback otomatis ke getUser() bila symmetric, sekaligus refresh token bila perlu)
+  // 4. Verifikasi JWT & refresh token otomatis melalui getClaims().
+  // PENTING: Jangan panggil refreshSession() manual di sini karena request paralel
+  // bisa memicu Refresh Token Reuse Detection di Supabase dan mencabut seluruh sesi.
   let sudahLogin = false;
 
   try {
@@ -119,22 +121,6 @@ export async function proxy(request: NextRequest) {
       sudahLogin = true;
     } else if (error && error.name !== "AuthSessionMissingError") {
       console.warn("[Auth] getClaims error:", error.message);
-
-      // Coba refresh manual bila terkait token kedaluwarsa/tidak valid
-      if (
-        error.message.includes("refresh_token") ||
-        error.message.includes("Invalid") ||
-        error.message.includes("expired") ||
-        error.message.includes("JWT")
-      ) {
-        const { error: refreshError } = await supabase.auth.refreshSession();
-        if (refreshError) {
-          console.error("[Auth] Refresh failed:", refreshError.message);
-        } else {
-          const { data: refreshed } = await supabase.auth.getClaims();
-          sudahLogin = Boolean(refreshed?.claims?.sub);
-        }
-      }
     }
   } catch (error) {
     console.error("[Auth] Unexpected error during auth check:", error);
@@ -142,6 +128,14 @@ export async function proxy(request: NextRequest) {
 
   // 5. Tentukan tipe rute
   const jalurSaatIni = request.nextUrl.pathname;
+
+  // Halaman /register sudah dinonaktifkan: alihkan ke /login
+  if (jalurSaatIni === "/register" || jalurSaatIni.startsWith("/register/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "";
+    return redirectDenganCookie(url, supabaseResponse);
+  }
   const adalahRuteDilindungi = RUTE_DILINDUNGI.some((rute) =>
     jalurSaatIni.startsWith(rute)
   );
@@ -151,9 +145,10 @@ export async function proxy(request: NextRequest) {
 
   // 6. Redirect
   if (sudahLogin && adalahRutePublik) {
-    // Sudah login tapi membuka halaman login/register
+    // Sudah login tapi membuka halaman login
     const url = request.nextUrl.clone();
-    url.pathname = "/pekerjaan";
+    url.pathname = "/beranda";
+    url.search = "";
     return redirectDenganCookie(url, supabaseResponse);
   }
 
@@ -175,11 +170,11 @@ export async function proxy(request: NextRequest) {
  *
  * Dikecualikan:
  * - /api/*, /_next/*, file statis (termasuk webmanifest)
- * - /login, /register
- * - /karir (halaman publik rekrutmen)
+ * - /karir (halaman publik rekrutmen — tidak butuh cek sesi)
+ * - /360 (portal publik Penilaian 360° — memakai cookie sesi OTP sendiri)
  */
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|_next/fonts|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$|login|register|karir).*)",
+    "/((?!api|_next/static|_next/image|_next/fonts|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest)$|karir|360).*)",
   ],
 };

@@ -3,8 +3,8 @@
  */
 
 import Image from "next/image";
-import Link from "next/link";
 import { LOGO_ORGANISASI, NAMA_ORGANISASI } from "@/lib/label-karir";
+import { NavbarPublik } from "@/components/layouts/navbar-publik";
 
 export default function LayoutPublik({
   children,
@@ -20,38 +20,7 @@ export default function LayoutPublik({
         Lewati ke konten
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 backdrop-blur-md supports-[backdrop-filter]:bg-background/75">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link
-            href="/karir"
-            className="-ml-1 rounded-md p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <Image
-              src={LOGO_ORGANISASI.src}
-              alt={NAMA_ORGANISASI}
-              width={LOGO_ORGANISASI.lebar}
-              height={LOGO_ORGANISASI.tinggi}
-              priority
-              className="h-9 w-auto sm:h-10"
-            />
-          </Link>
-
-          <nav aria-label="Navigasi utama" className="flex items-center gap-1 text-sm font-medium">
-            <Link
-              href="/karir"
-              className="rounded-lg px-3 py-2 text-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
-            >
-              Lowongan
-            </Link>
-            <Link
-              href="/login"
-              className="rounded-lg px-3 py-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              Masuk staf
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <NavbarPublik />
 
       <main id="konten" className="flex-1">
         {children}
@@ -60,13 +29,15 @@ export default function LayoutPublik({
       <footer className="mt-20 border-t border-border/70">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex items-center gap-4">
-            <Image
-              src={LOGO_ORGANISASI.src}
-              alt=""
-              width={LOGO_ORGANISASI.lebar}
-              height={LOGO_ORGANISASI.tinggi}
-              className="h-12 w-auto"
-            />
+            <div className="inline-flex rounded-lg dark:bg-white/95 dark:px-2.5 dark:py-1">
+              <Image
+                src={LOGO_ORGANISASI.src}
+                alt=""
+                width={LOGO_ORGANISASI.lebar}
+                height={LOGO_ORGANISASI.tinggi}
+                className="h-10 w-auto"
+              />
+            </div>
           </div>
           <div className="text-sm text-muted-foreground sm:text-right">
             <p className="font-medium text-foreground">{NAMA_ORGANISASI}</p>

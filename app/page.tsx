@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { LOGO_ORGANISASI, NAMA_ORGANISASI } from "@/lib/label-karir";
+import { NavbarPublik } from "@/components/layouts/navbar-publik";
 
 const MODUL = [
   {
@@ -63,48 +64,8 @@ export default function HomePage() {
         Lewati ke konten
       </a>
 
-      {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 backdrop-blur-md supports-[backdrop-filter]:bg-background/75">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link
-            href="/"
-            className="-ml-1 rounded-md p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            <Image
-              src="/new-logo/logo-new.png"
-              alt="Re:Form Human Capital"
-              width={5644}
-              height={2722}
-              priority
-              className="h-12 w-auto"
-            />
-          </Link>
-
-          <nav
-            aria-label="Navigasi utama"
-            className="flex items-center gap-1 text-sm font-medium"
-          >
-            <Link
-              href="#fitur"
-              className="hidden rounded-lg px-3 py-2 text-foreground/80 transition-colors hover:bg-muted hover:text-foreground sm:block"
-            >
-              Fitur
-            </Link>
-            <Link
-              href="/karir"
-              className="rounded-lg px-3 py-2 text-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
-            >
-              Karier
-            </Link>
-            <Link
-              href="/login"
-              className="ml-1 inline-flex h-9 items-center rounded-lg bg-primary px-4 text-primary-foreground transition-colors hover:bg-primary/85"
-            >
-              Masuk
-            </Link>
-          </nav>
-        </div>
-      </header>
+      {/* Header konsisten di seluruh halaman publik */}
+      <NavbarPublik />
 
       <main id="konten" className="flex-1">
         {/* Hero */}
@@ -232,13 +193,15 @@ export default function HomePage() {
       <footer className="border-t border-border/70">
         <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="flex items-center gap-5">
-            <Image
-              src={LOGO_ORGANISASI.src}
-              alt={NAMA_ORGANISASI}
-              width={LOGO_ORGANISASI.lebar}
-              height={LOGO_ORGANISASI.tinggi}
-              className="h-11 w-auto"
-            />
+            <div className="inline-flex rounded-lg dark:bg-white/95 dark:px-2.5 dark:py-1">
+              <Image
+                src={LOGO_ORGANISASI.src}
+                alt={NAMA_ORGANISASI}
+                width={LOGO_ORGANISASI.lebar}
+                height={LOGO_ORGANISASI.tinggi}
+                className="h-10 w-auto"
+              />
+            </div>
           </div>
           <div className="text-sm text-muted-foreground sm:text-right">
             <p>Re:Form dikelola oleh tim Human Capital {NAMA_ORGANISASI}.</p>
@@ -284,7 +247,7 @@ function PratinjauReTrack() {
               Rekrutmen guru tahun ajaran baru
             </p>
           </div>
-          <span className="shrink-0 rounded-full bg-secondary/30 px-2.5 py-1 text-xs font-medium text-[oklch(0.42_0.09_75)]">
+          <span className="shrink-0 rounded-full bg-secondary/30 px-2.5 py-1 text-xs font-medium text-[oklch(0.42_0.09_75)] dark:bg-secondary/20 dark:text-secondary">
             Sedang jalan
           </span>
         </div>

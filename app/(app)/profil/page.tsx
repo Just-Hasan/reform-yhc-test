@@ -1,64 +1,83 @@
 /**
- * Halaman Profil
- * Server Component - ambil data langsung tanpa API
+ * Halaman Profil Saya
+ * Menampilkan pengaturan foto profil, tema tampilan (Dark/Light Mode), dan notifikasi push.
  */
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Separator } from "@/components/ui/separator";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import { PushNotificationSettings } from "@/components/shared/pwa/push-notification-settings";
+import { PengaturanFotoProfil } from "@/components/features/profil/pengaturan-foto-profil";
+import { ThemeToggle } from "@/components/shared/theme/theme-toggle";
 
 export default async function HalamanProfil() {
   const profil = await ambilProfilSaya();
 
   if (!profil) {
     return (
-        <div className="p-6">
-          <p>Profil tidak ditemukan</p>
-        </div>
+      <div className="p-6">
+        <p>Profil tidak ditemukan</p>
+      </div>
     );
   }
 
-  const initial = profil.nama.charAt(0)?.toUpperCase() ?? "U";
-
   return (
-      <div className="p-6 space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold">Profil Saya</h1>
-          <p className="text-muted-foreground">Kelola informasi profil Anda</p>
-        </div>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-4">
-              <Avatar className="size-16">
-                <AvatarFallback className="text-xl">{initial}</AvatarFallback>
-              </Avatar>
-              <div>
-                <CardTitle>{profil.nama}</CardTitle>
-                <CardDescription className="capitalize">
-                  {profil.peran?.replace("_", " ") ?? "karyawan"}
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-         
-        </Card>
-
-        <Separator />
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Pengaturan Notifikasi</CardTitle>
-            <CardDescription>
-              Aktifkan notifikasi push untuk menerima informasi penting di HP Anda
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <PushNotificationSettings />
-          </CardContent>
-        </Card>
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Profil Saya</h1>
+        <p className="text-sm text-muted-foreground">
+          Kelola foto profil, tampilan aplikasi, dan preferensi notifikasi Anda
+        </p>
       </div>
+
+      {/* Foto & Informasi Profil */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Informasi & Foto Profil</CardTitle>
+          <CardDescription>
+            Foto profil akan tampil di sidebar dan kartu profil Anda
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PengaturanFotoProfil
+            nama={profil.nama}
+            peran={profil.peran ?? "karyawan"}
+            avatarUrlAwal={profil.avatar_url ?? null}
+          />
+        </CardContent>
+      </Card>
+
+      {/* Preferensi Tema */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-4">
+          <div className="space-y-1">
+            <CardTitle className="text-base">Tampilan Aplikasi</CardTitle>
+            <CardDescription>
+              Pilih antara mode terang atau mode gelap sesuai kenyamanan mata
+            </CardDescription>
+          </div>
+          <ThemeToggle showLabel className="border" />
+        </CardHeader>
+      </Card>
+
+      {/* Pengaturan Notifikasi */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Pengaturan Notifikasi</CardTitle>
+          <CardDescription>
+            Aktifkan notifikasi push untuk menerima informasi penting di
+            perangkat Anda
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PushNotificationSettings />
+        </CardContent>
+      </Card>
+    </div>
   );
 }

@@ -23,10 +23,11 @@ async function FormulirPekerjaanContent() {
     <div className="p-6">
       <div className="mb-6">
         <div className="flex items-center gap-4 mb-4">
-          <Link href="/pekerjaan">
-            <button className="inline-flex items-center justify-center rounded-md text-sm font-medium border border-input bg-background hover:bg-muted hover:text-accent-foreground h-9 w-9">
-              ←
-            </button>
+          <Link
+            href="/pekerjaan"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-input bg-background text-sm font-medium hover:bg-muted hover:text-accent-foreground"
+          >
+            ←
           </Link>
           <div>
             <h1 className="text-2xl font-bold">Pekerjaan Baru</h1>
