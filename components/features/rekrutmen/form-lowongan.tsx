@@ -9,6 +9,7 @@ import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Save, Send } from "lucide-react";
+import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FieldLabel } from "@/components/ui/field";
@@ -229,11 +230,14 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
     <div className="space-y-8">
       {/* Header */}
       <div className="flex items-center gap-4">
-        <Link href="/rekrutmen/lowongan">
-          <Button variant="outline" size="icon">
-            <ArrowLeft className="size-4" />
-          </Button>
-        </Link>
+        <Button
+          variant="outline"
+          size="icon"
+          nativeButton={false}
+          render={<Link href="/rekrutmen/lowongan" />}
+        >
+          <ArrowLeft className="size-4" />
+        </Button>
         <div>
           <h1 className="text-2xl font-bold">
             {isNew ? "Lowongan Baru" : "Ubah Lowongan"}
@@ -441,7 +445,7 @@ export function FormLowongan({ lowongan, isNew }: FormLowonganProps) {
                 type="date"
                 value={tanggalRequisisi}
                 onChange={(e) => setTanggalRequisisi(e.target.value)}
-                max={new Date().toISOString().split("T")[0]}
+                max={tanggalHariIniWita()}
               />
             </div>
 

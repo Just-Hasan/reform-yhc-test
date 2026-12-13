@@ -48,31 +48,48 @@ export type BarisPekerjaanRingkas = {
 // =====================================================
 
 /**
+ * Query dasar seluruh pekerjaan aktif untuk Beranda (per-request cached).
+ * Dipakai bersama oleh `ambilRingkasanPekerjaan` dan `ambilDataTrenPekerjaan`
+ * agar tidak melakukan dua kali full-table scan `pekerjaan`.
+ */
+const ambilSemuaPekerjaanBeranda = cache(async () => {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("pekerjaan")
+    .select("id, jenis, status_persetujuan, hasil, dibuat_di")
+    .is("dihapus_di", null);
+
+  return data ?? [];
+});
+
+/**
+ * Query peta persentase penyelesaian pekerjaan (per-request cached).
+ * Dipakai bersama oleh `ambilRingkasanPekerjaan` dan `ambilPekerjaanTerbaru`.
+ */
+const ambilPetaPersentase = cache(async (): Promise<Map<number, number>> => {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("view_persentase_pekerjaan")
+    .select("pekerjaan_id, persentase");
+
+  const peta = new Map<number, number>();
+  for (const baris of data ?? []) {
+    if (baris.pekerjaan_id != null) {
+      peta.set(baris.pekerjaan_id, baris.persentase ?? 0);
+    }
+  }
+  return peta;
+});
+
+/**
  * Ambil seluruh pekerjaan yang terlihat oleh pengguna beserta persentase
  * penyelesaiannya, lalu agregasi menjadi ringkasan dashboard.
  */
 export const ambilRingkasanPekerjaan = cache(async (): Promise<RingkasanPekerjaan> => {
-  const supabase = await createClient();
-
-  const [pekerjaanResult, persentaseResult] = await Promise.all([
-    supabase
-      .from("pekerjaan")
-      .select(
-        "id, jenis, status_persetujuan, hasil, dibuat_di, tanggal, privat, penanggung_jawab_id"
-      )
-      .is("dihapus_di", null),
-    supabase
-      .from("view_persentase_pekerjaan")
-      .select("pekerjaan_id, persentase"),
+  const [pekerjaan, persentase] = await Promise.all([
+    ambilSemuaPekerjaanBeranda(),
+    ambilPetaPersentase(),
   ]);
-
-  const pekerjaan = pekerjaanResult.data ?? [];
-  const persentase = new Map<number, number>();
-  for (const baris of persentaseResult.data ?? []) {
-    if (baris.pekerjaan_id != null) {
-      persentase.set(baris.pekerjaan_id, baris.persentase ?? 0);
-    }
-  }
 
   const bulanBerjalan = kunciBulanSekarang();
 
@@ -128,14 +145,11 @@ export const ambilRingkasanPekerjaan = cache(async (): Promise<RingkasanPekerjaa
  * supaya mengganti periode tidak perlu memanggil server lagi.
  */
 export const ambilDataTrenPekerjaan = cache(async (): Promise<BarisTren[]> => {
-  const supabase = await createClient();
-
-  const { data } = await supabase
-    .from("pekerjaan")
-    .select("dibuat_di, hasil")
-    .is("dihapus_di", null);
-
-  return data ?? [];
+  const pekerjaan = await ambilSemuaPekerjaanBeranda();
+  return pekerjaan.map((p) => ({
+    dibuat_di: p.dibuat_di,
+    hasil: p.hasil,
+  }));
 });
 
 
@@ -146,35 +160,22 @@ export const ambilPekerjaanTerbaru = cache(
   async (limit = 6): Promise<BarisPekerjaanRingkas[]> => {
     const supabase = await createClient();
 
-    const { data } = await supabase
-      .from("pekerjaan")
-      .select(
+    const [{ data }, petaPersentase] = await Promise.all([
+      supabase
+        .from("pekerjaan")
+        .select(
+          `
+          id, nama, jenis, status_persetujuan, hasil, tanggal, privat,
+          penanggung_jawab:penanggung_jawab_id(id, nama)
         `
-        id, nama, jenis, status_persetujuan, hasil, tanggal, privat,
-        penanggung_jawab:penanggung_jawab_id(id, nama)
-      `
-      )
-      .is("dihapus_di", null)
-      .order("dibuat_di", { ascending: false })
-      .limit(limit);
+        )
+        .is("dihapus_di", null)
+        .order("dibuat_di", { ascending: false })
+        .limit(limit),
+      ambilPetaPersentase(),
+    ]);
 
     const pekerjaan = data ?? [];
-    const ids = pekerjaan.map((p) => p.id);
-
-    const { data: persentase } = await supabase
-      .from("view_persentase_pekerjaan")
-      .select("pekerjaan_id, persentase")
-      .in(
-        "pekerjaan_id",
-        ids.length > 0 ? ids : [0]
-      );
-
-    const petaPersentase = new Map<number, number>();
-    for (const baris of persentase ?? []) {
-      if (baris.pekerjaan_id != null) {
-        petaPersentase.set(baris.pekerjaan_id, baris.persentase ?? 0);
-      }
-    }
 
     return pekerjaan.map((p) => {
       const penanggungJawab = p.penanggung_jawab as unknown as

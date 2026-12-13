@@ -6,6 +6,7 @@
 
 import { useState, useCallback, useTransition } from "react";
 import Link from "next/link";
+import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -373,12 +374,10 @@ export function DaftarPekerjaan({
               </CardDescription>
             </div>
             {!searchQuery && jenisAktif === "semua" && (
-              <Link href="/pekerjaan/baru">
-                <Button>
-                  <Plus className="size-4 mr-1" />
-                  Pekerjaan Baru
-                </Button>
-              </Link>
+              <Button nativeButton={false} render={<Link href="/pekerjaan/baru" />}>
+                <Plus className="size-4 mr-1" />
+                Pekerjaan Baru
+              </Button>
             )}
           </div>
         </CardContent>
@@ -787,7 +786,7 @@ export function DaftarPekerjaan({
                   type="date"
                   value={tanggalHarapanInput}
                   onChange={(e) => setTanggalHarapanInput(e.target.value)}
-                  min={new Date().toISOString().split("T")[0]}
+                  min={tanggalHariIniWita()}
                 />
               </div>
             )}
