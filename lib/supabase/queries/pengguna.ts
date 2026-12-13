@@ -4,7 +4,7 @@
  */
 
 import { cache } from "react";
-import { createClient } from "../server";
+import { ambilUserIdTerverifikasi, createClient } from "../server";
 
 /**
  * Ambil daftar semua pengguna (untuk dropdown kolaborator).
@@ -26,27 +26,26 @@ export const ambilOpsiKolaborator = cache(async () => {
 });
 
 /**
- * Ambil profil pengguna saat ini.
+ * Ambil profil pengguna saat ini (per-request cached).
+ * Memakai `ambilUserIdTerverifikasi()` agar tidak mengulang network round-trip auth.
  */
 export const ambilProfilSaya = cache(async () => {
-  const supabase = await createClient();
+  const userId = await ambilUserIdTerverifikasi();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  if (!userId) {
     return null;
   }
 
+  const supabase = await createClient();
   const { data: profil, error } = await supabase
     .from("profil")
     .select("id, nama, peran")
-    .eq("id", user.id)
-    .single();
+    .eq("id", userId)
+    .maybeSingle();
 
   if (error) {
-    throw new Error(`Gagal mengambil profil: ${error.message}`);
+    console.error("Gagal mengambil profil:", error);
+    return null;
   }
 
   return profil;

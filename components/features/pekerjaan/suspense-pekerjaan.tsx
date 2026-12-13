@@ -23,12 +23,10 @@ export function HeaderPekerjaan() {
           Kelola pekerjaan Human Capital Anda
         </p>
       </div>
-      <Link href="/pekerjaan/baru">
-        <Button>
-          <span className="mr-2">+</span>
-          Pekerjaan Baru
-        </Button>
-      </Link>
+      <Button nativeButton={false} render={<Link href="/pekerjaan/baru" />}>
+        <span className="mr-2">+</span>
+        Pekerjaan Baru
+      </Button>
     </div>
   );
 }

@@ -16,15 +16,17 @@ interface Profil {
 
 interface AuthenticatedLayoutProps {
   profil: Profil | null;
+  defaultOpen?: boolean;
   children: React.ReactNode;
 }
 
 export default function AuthenticatedLayout({
   profil,
+  defaultOpen = true,
   children,
 }: AuthenticatedLayoutProps) {
   return (
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={defaultOpen}>
       <SidebarNavigasi profil={profil} />
       <SidebarInset>
         <header className="flex h-12 items-center gap-2 border-b px-4 md:hidden">

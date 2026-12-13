@@ -7,8 +7,8 @@
  */
 
 import { cache } from "react";
-import { createClient } from "../server";
 import { createClientAdmin } from "../admin";
+import { ambilProfilSaya } from "./pengguna";
 import {
   bagianWITA,
   geserBulan,
@@ -74,23 +74,10 @@ export type StatistikLamaran = {
 };
 
 /**
- * Cek apakah pengguna saat ini berhak mengakses data pelamar.
+ * Cek apakah pengguna saat ini berhak mengakses data pelamar (ter-cache per request).
  */
 export async function cekAksesPelamar(): Promise<boolean> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return false;
-
-  const { data: profil } = await supabase
-    .from("profil")
-    .select("peran")
-    .eq("id", user.id)
-    .maybeSingle();
-
+  const profil = await ambilProfilSaya();
   return profil?.peran === "super_admin" || profil?.peran === "hcm";
 }
 

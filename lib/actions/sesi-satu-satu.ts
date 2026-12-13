@@ -12,6 +12,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createClientAdmin } from "@/lib/supabase/admin";
+import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import {
   lembarEksporSesi,
   type DataEksporSesi,
@@ -92,31 +93,21 @@ function formatIssueZod(
   );
 }
 
-/** Cek peran; kembalikan id pengguna bila punya akses. */
+/** Cek peran; kembalikan id pengguna bila punya akses (ter-cache per request). */
 async function cekAksesSesi(): Promise<{
   punyaAkses: boolean;
   userId: string | null;
 }> {
-  const supabase = await createClient();
+  const profil = await ambilProfilSaya();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  if (!profil) {
     return { punyaAkses: false, userId: null };
   }
 
-  const { data: profil } = await supabase
-    .from("profil")
-    .select("peran")
-    .eq("id", user.id)
-    .single();
-
   const punyaAkses =
-    profil?.peran === "super_admin" || profil?.peran === "hcm";
+    profil.peran === "super_admin" || profil.peran === "hcm";
 
-  return { punyaAkses, userId: user.id };
+  return { punyaAkses, userId: profil.id };
 }
 
 /** Pastikan sesi ada dan belum dihapus (akses bersama super_admin & hcm). */
@@ -234,7 +225,8 @@ export async function ambilDaftarSesi(filter: unknown): Promise<{
     `,
       { count: "exact" }
     )
-    .is("dihapus_di", null);
+    .is("dihapus_di", null)
+    .eq("sesi_skor.butir", "E5");
 
   if (status) {
     query = query.eq("status", status);

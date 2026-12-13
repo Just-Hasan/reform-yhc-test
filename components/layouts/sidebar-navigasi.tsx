@@ -168,7 +168,7 @@ export function SidebarNavigasi({ profil }: SidebarNavigasiProps) {
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
-                      render={<Link href={item.href} prefetch />}
+                      render={<Link href={item.href} />}
                       data-active={isActive || undefined}
                       className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
                     >
@@ -194,7 +194,7 @@ export function SidebarNavigasi({ profil }: SidebarNavigasiProps) {
                     return (
                       <SidebarMenuItem key={item.href}>
                         <SidebarMenuButton
-                          render={<Link href={item.href} prefetch />}
+                          render={<Link href={item.href} />}
                           data-active={isActive || undefined}
                           className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
                         >
@@ -218,7 +218,7 @@ export function SidebarNavigasi({ profil }: SidebarNavigasiProps) {
                     return (
                       <SidebarMenuItem key={item.href}>
                         <SidebarMenuButton
-                          render={<Link href={item.href} prefetch />}
+                          render={<Link href={item.href} />}
                           data-active={isActive || undefined}
                           className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
                         >
@@ -242,7 +242,7 @@ export function SidebarNavigasi({ profil }: SidebarNavigasiProps) {
                     return (
                       <SidebarMenuItem key={item.href}>
                         <SidebarMenuButton
-                          render={<Link href={item.href} prefetch />}
+                          render={<Link href={item.href} />}
                           data-active={isActive || undefined}
                           className={isActive ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}
                         >
