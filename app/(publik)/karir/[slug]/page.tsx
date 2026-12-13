@@ -17,7 +17,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { ambilLowonganPublik } from "@/lib/supabase/queries/karir";
-import { FormLamaran } from "@/components/karir/form-lamaran";
+import { FormLamaran } from "@/components/features/karir/form-lamaran";
 import {
   LABEL_JENIS_KONTRAK,
   LABEL_MODEL_KERJA,

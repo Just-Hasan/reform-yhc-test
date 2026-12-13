@@ -17,9 +17,9 @@ import {
   SkeletonPekerjaan,
   HeaderPekerjaan,
   FilterPekerjaan
-} from "@/components/suspense-pekerjaan";
-import { DaftarPekerjaan } from "@/components/daftar-pekerjaan";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+} from "@/components/features/pekerjaan/suspense-pekerjaan";
+import { DaftarPekerjaan } from "@/components/features/pekerjaan/daftar-pekerjaan";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import type { FilterPekerjaan as FilterType, UrutPekerjaan, JenisPekerjaan } from "@/lib/schemas/pekerjaan";
 
 interface HalamanPekerjaanProps {

@@ -6,9 +6,9 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { PushNotificationSettings } from "@/components/push-notification-settings";
+import { PushNotificationSettings } from "@/components/shared/pwa/push-notification-settings";
 
 export default async function HalamanProfil() {
   const profil = await ambilProfilSaya();

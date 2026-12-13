@@ -10,8 +10,8 @@
 import { redirect } from "next/navigation";
 import { UserPlus } from "lucide-react";
 
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
-import { DaftarPelamarKlien } from "@/components/rekrutmen/daftar-pelamar-klien";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
+import { DaftarPelamarKlien } from "@/components/features/rekrutmen/daftar-pelamar-klien";
 import {
   Card,
   CardContent,

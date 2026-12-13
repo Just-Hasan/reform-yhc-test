@@ -1,9 +1,9 @@
 import { Suspense } from "react";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import { ambilDaftarCatatan } from "@/lib/actions/follow-up";
-import { DaftarFollowUp } from "@/components/follow-up/daftar";
-import { GridSkeleton } from "@/components/follow-up/skeleton";
+import { DaftarFollowUp } from "@/components/features/follow-up/daftar";
+import { GridSkeleton } from "@/components/features/follow-up/skeleton";
 
 interface HalamanFollowUpProps {
   searchParams: Promise<{

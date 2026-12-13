@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
-import { SessionStepper } from "@/components/sesi-satu-satu/session-stepper";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
+import { SessionStepper } from "@/components/features/sesi-satu-satu/stepper/session-stepper";
 import { ambilSesi } from "@/lib/actions/sesi-satu-satu";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 

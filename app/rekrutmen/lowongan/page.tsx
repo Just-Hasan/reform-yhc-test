@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import { getJobPostingList } from "@/lib/actions/rekrutmen";
-import { DaftarLowongan } from "@/components/rekrutmen/daftar-lowongan";
-import { GridSkeleton } from "@/components/rekrutmen/skeleton";
+import { DaftarLowongan } from "@/components/features/rekrutmen/daftar-lowongan";
+import { GridSkeleton } from "@/components/features/rekrutmen/skeleton";
 
 interface HalamanLowonganProps {
   searchParams: Promise<{

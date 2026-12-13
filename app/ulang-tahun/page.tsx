@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ambilDaftarUlangTahun } from "@/lib/supabase/queries/ulang-tahun";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { DialogTambah } from "@/components/dialog-ulang-tahun";
-import { DaftarUlangTahun } from "@/components/daftar-ulang-tahun";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import { DialogTambah } from "@/components/features/ulang-tahun/dialog-ulang-tahun";
+import { DaftarUlangTahun } from "@/components/features/ulang-tahun/daftar-ulang-tahun";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import type { UlangTahun } from "@/lib/schemas/ulang-tahun";
 
 async function HalamanUlangTahunContent() {

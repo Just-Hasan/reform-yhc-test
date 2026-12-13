@@ -26,13 +26,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-import { KartuStatistik } from "@/components/beranda/kartu-statistik";
-import { GrafikTrenPekerjaan } from "@/components/beranda/grafik-tren-pekerjaan";
-import { DaftarKegiatanMendatang } from "@/components/beranda/daftar-kegiatan-mendatang";
-import { KartuPelamar } from "@/components/beranda/kartu-pelamar";
-import { DaftarPekerjaanTerbaru } from "@/components/beranda/daftar-pekerjaan-terbaru";
+import { KartuStatistik } from "@/components/features/beranda/kartu-statistik";
+import { GrafikTrenPekerjaan } from "@/components/features/beranda/grafik-tren-pekerjaan";
+import { DaftarKegiatanMendatang } from "@/components/features/beranda/daftar-kegiatan-mendatang";
+import { KartuPelamar } from "@/components/features/rekrutmen/kartu-pelamar";
+import { DaftarPekerjaanTerbaru } from "@/components/features/beranda/daftar-pekerjaan-terbaru";
 
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 
 import {
   ambilDataTrenPekerjaan,

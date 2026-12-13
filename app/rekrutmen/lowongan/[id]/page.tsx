@@ -4,10 +4,10 @@
 
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import { getJobPostingById } from "@/lib/actions/rekrutmen";
-import { BadgeStatus } from "@/components/rekrutmen/badge-status";
+import { BadgeStatus } from "@/components/features/rekrutmen/badge-status";
 import { Button } from "@/components/ui/button";
 import {
   ArrowLeft,

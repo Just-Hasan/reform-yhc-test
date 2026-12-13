@@ -1,6 +1,6 @@
 import { Metadata } from "next";
-import { RegisterForm } from "@/components/organisms/forms/register-form";
-import { LayoutAutentikasi } from "@/components/templates/layout-autentikasi";
+import { RegisterForm } from "@/components/features/auth/register-form";
+import { LayoutAutentikasi } from "@/components/layouts/layout-autentikasi";
 
 export const metadata: Metadata = {
   title: "Daftar – Re:Form",

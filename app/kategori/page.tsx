@@ -2,9 +2,9 @@ import { Suspense } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ambilDaftarKategori } from "@/lib/supabase/queries/kategori";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { DialogKategoriTambah, KategoriIcon } from "@/components/dialog-kategori";
-import { KategoriActions } from "@/components/kategori-actions";
-import AuthenticatedLayout from "@/components/templates/authenticated-layout";
+import { DialogKategoriTambah, KategoriIcon } from "@/components/features/kategori/dialog-kategori";
+import { KategoriActions } from "@/components/features/kategori/kategori-actions";
+import AuthenticatedLayout from "@/components/layouts/authenticated-layout";
 import type { Kategori } from "@/lib/schemas/kategori";
 
 async function HalamanKategoriContent() {
