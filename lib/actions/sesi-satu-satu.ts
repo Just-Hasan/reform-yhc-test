@@ -93,7 +93,7 @@ function formatIssueZod(
   );
 }
 
-/** Cek peran; kembalikan id pengguna bila punya akses (ter-cache per request). */
+/** Cek akses Sesi Satu-Satu (super_admin, hcm, atau staf HR yang diberi izin). */
 async function cekAksesSesi(): Promise<{
   punyaAkses: boolean;
   userId: string | null;
@@ -105,7 +105,9 @@ async function cekAksesSesi(): Promise<{
   }
 
   const punyaAkses =
-    profil.peran === "super_admin" || profil.peran === "hcm";
+    profil.peran === "super_admin" ||
+    profil.peran === "hcm" ||
+    Boolean(profil.akses_sesi_satu_satu);
 
   return { punyaAkses, userId: profil.id };
 }

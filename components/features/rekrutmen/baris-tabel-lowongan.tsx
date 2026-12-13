@@ -10,6 +10,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { MapPin, Calendar } from "lucide-react";
 import { format } from "date-fns";
 import { id } from "date-fns/locale";
@@ -24,6 +25,9 @@ import {
 
 interface BarisTabelLowonganProps {
   lowongan: JobPostingDomain;
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  onUbah?: () => void;
   onDuplikat: () => void;
   onTerbitkan?: () => void;
   onTutup?: () => void;
@@ -34,6 +38,9 @@ interface BarisTabelLowonganProps {
 
 export function BarisTabelLowongan({
   lowongan,
+  checked = false,
+  onCheckedChange,
+  onUbah,
   onDuplikat,
   onTerbitkan,
   onTutup,
@@ -44,7 +51,16 @@ export function BarisTabelLowongan({
   const expired = isExpired(lowongan);
 
   return (
-    <TableRow>
+    <TableRow className={checked ? "bg-primary/[0.03]" : undefined}>
+      {/* Checkbox */}
+      <TableCell className="w-10 pr-0">
+        <Checkbox
+          checked={checked}
+          onCheckedChange={(v) => onCheckedChange?.(Boolean(v))}
+          aria-label={`Pilih ${lowongan.judul}`}
+        />
+      </TableCell>
+
       {/* Judul & Unit */}
       <TableCell className="py-3">
         <Link
@@ -126,6 +142,7 @@ export function BarisTabelLowongan({
           id={lowongan.id}
           judul={lowongan.judul}
           status={lowongan.status}
+          onUbah={onUbah}
           onDuplikat={onDuplikat}
           onTerbitkan={onTerbitkan}
           onTutup={onTutup}

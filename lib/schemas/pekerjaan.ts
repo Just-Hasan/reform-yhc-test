@@ -206,6 +206,11 @@ export const skemaUpdatePekerjaan = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  tanggalSelesai: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   privat: z.boolean().optional(),
   hasil: enumHasilPekerjaan.nullable().optional(),
   alasan: z.string().max(500).nullable().optional(),
@@ -218,6 +223,8 @@ export const skemaUpdatePekerjaan = z.object({
   catatanPersetujuan: z.string().max(500).nullable().optional(),
   pihakKolaborator: z.string().max(255).nullable().optional(),
   lingkup: enumLingkupKolaborasi.nullable().optional(),
+  kategoriIds: z.array(z.number().int().positive()).optional(),
+  kolaboratorIds: z.array(z.string().uuid()).optional(),
 });
 
 /**
@@ -258,6 +265,8 @@ export const skemaFilterPekerjaan = z.object({
   jenis: enumJenisPekerjaan.nullable().optional(),
   kategoriId: z.number().nullable().optional(),
   status: enumStatusPersetujuan.nullable().optional(),
+  hasil: enumHasilPekerjaan.nullable().optional(),
+  berulang: z.boolean().nullable().optional(),
   privat: z.boolean().nullable().optional(),
   pencarian: z.string().optional(),
   urut: enumUrutPekerjaan.default("terbaru"),

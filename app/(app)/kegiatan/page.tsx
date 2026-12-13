@@ -12,7 +12,7 @@ async function HalamanKalenderContent() {
       ambilProfilSaya(),
       ambilDaftarKegiatan(),
     ]);
-    canWrite = profil?.peran === "super_admin" || profil?.peran === "hcm";
+    canWrite = Boolean(profil);
     kegiatanList = daftar;
   } catch (error) {
     console.error("Error mengambil data kegiatan:", error);

@@ -4,7 +4,7 @@
  */
 
 import { cache } from "react";
-import { createClientPublik } from "@/lib/supabase/publik";
+import { createClientAdmin } from "@/lib/supabase/admin";
 
 export type LowonganPublik = {
   id: number;
@@ -49,7 +49,7 @@ export const ambilLowonganTerbit = cache(
       halaman?: number;
     }
   ) {
-    const supabase = await createClientPublik();
+    const supabase = createClientAdmin();
     const { pencarian, jenisKontrak, modelKerja, halaman = 1 } = params ?? {};
     const ukuran = 12;
     const hariIni = getHariIniWita();
@@ -103,7 +103,7 @@ export const ambilLowonganTerbit = cache(
 export async function ambilLowonganPublik(
   slug: string
 ): Promise<LowonganPublik | null> {
-  const supabase = await createClientPublik();
+  const supabase = createClientAdmin();
   const hariIni = getHariIniWita();
 
   const { data, error } = await supabase
@@ -128,7 +128,7 @@ export async function ambilLowonganPublik(
  * Ambil semua jenis kontrak unik dari lowongan terbit.
  */
 export async function ambilJenisKontrak(): Promise<string[]> {
-  const supabase = await createClientPublik();
+  const supabase = createClientAdmin();
 
   const { data } = await supabase
     .from("lowongan")
@@ -145,7 +145,7 @@ export async function ambilJenisKontrak(): Promise<string[]> {
  * Ambil semua model kerja unik dari lowongan terbit.
  */
 export async function ambilModelKerja(): Promise<string[]> {
-  const supabase = await createClientPublik();
+  const supabase = createClientAdmin();
 
   const { data } = await supabase
     .from("lowongan")

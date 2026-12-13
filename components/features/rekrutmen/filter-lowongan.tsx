@@ -1,11 +1,14 @@
 "use client";
 
 /**
- * Filter bar untuk daftar lowongan
+ * Filter bar untuk daftar lowongan.
+ * Menggunakan render label eksplisit pada Base UI SelectValue agar tidak pernah
+ * menampilkan nilai mentah (mis. "hybrid" atau "full_time").
  */
 
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -13,8 +16,40 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { enumJenisKontrak, enumModelKerja, enumStatusLowongan } from "@/lib/schemas/rekrutmen";
-import { labelJenisKontrak, labelModelKerja, labelStatusLowongan } from "@/lib/mappers/job-posting.mapper";
+import {
+  labelJenisKontrak,
+  labelModelKerja,
+  labelStatusLowongan,
+} from "@/lib/mappers/job-posting.mapper";
+
+const LABEL_STATUS: Record<string, string> = {
+  semua: "Semua Status",
+  draft: labelStatusLowongan.draft,
+  terbit: labelStatusLowongan.terbit,
+  ditutup: labelStatusLowongan.ditutup,
+};
+
+const LABEL_KONTRAK: Record<string, string> = {
+  semua: "Semua Kontrak",
+  full_time: labelJenisKontrak.full_time,
+  part_time: labelJenisKontrak.part_time,
+  kontrak: labelJenisKontrak.kontrak,
+  magang: labelJenisKontrak.magang,
+};
+
+const LABEL_MODEL: Record<string, string> = {
+  semua: "Semua Model",
+  wfo: labelModelKerja.wfo,
+  wfh: labelModelKerja.wfh,
+  hybrid: labelModelKerja.hybrid,
+};
+
+const LABEL_URUT: Record<string, string> = {
+  terbaru: "Terbaru",
+  terlama: "Terlama",
+  judul_asc: "Judul A–Z",
+  judul_desc: "Judul Z–A",
+};
 
 interface FilterLowonganProps {
   status?: string;
@@ -27,6 +62,7 @@ interface FilterLowonganProps {
   onModelKerjaChange?: (modelKerja: string | undefined) => void;
   onSearchChange?: (search: string) => void;
   onUrutChange?: (urut: string) => void;
+  onReset?: () => void;
 }
 
 export function FilterLowongan({
@@ -40,26 +76,41 @@ export function FilterLowongan({
   onModelKerjaChange,
   onSearchChange,
   onUrutChange,
+  onReset,
 }: FilterLowonganProps) {
+  const adaFilterAktif =
+    Boolean(status) ||
+    Boolean(jenisKontrak) ||
+    Boolean(modelKerja) ||
+    Boolean(pencarian?.trim()) ||
+    Boolean(urut && urut !== "terbaru");
+
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
       {/* Filters */}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {/* Status Filter */}
         <Select
           value={status || "semua"}
           onValueChange={(value) => {
-            onStatusChange?.(value === "semua" || value === null ? undefined : value);
+            onStatusChange?.(
+              value === "semua" || value === null ? undefined : value
+            );
           }}
         >
-          <SelectTrigger className="w-[130px]">
-            <SelectValue placeholder="Status" />
+          <SelectTrigger className="w-[140px]">
+            <SelectValue>
+              {(val: string | null) =>
+                val ? (LABEL_STATUS[val] ?? val) : "Semua Status"
+              }
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="semua">Semua Status</SelectItem>
-            <SelectItem value="draft">{labelStatusLowongan.draft}</SelectItem>
-            <SelectItem value="terbit">{labelStatusLowongan.terbit}</SelectItem>
-            <SelectItem value="ditutup">{labelStatusLowongan.ditutup}</SelectItem>
+            {Object.entries(LABEL_STATUS).map(([val, label]) => (
+              <SelectItem key={val} value={val}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
 
@@ -67,18 +118,24 @@ export function FilterLowongan({
         <Select
           value={jenisKontrak || "semua"}
           onValueChange={(value) => {
-            onJenisKontrakChange?.(value === "semua" || value === null ? undefined : value);
+            onJenisKontrakChange?.(
+              value === "semua" || value === null ? undefined : value
+            );
           }}
         >
-          <SelectTrigger className="w-[150px]">
-            <SelectValue placeholder="Jenis Kontrak" />
+          <SelectTrigger className="w-[155px]">
+            <SelectValue>
+              {(val: string | null) =>
+                val ? (LABEL_KONTRAK[val] ?? val) : "Semua Kontrak"
+              }
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="semua">Semua Kontrak</SelectItem>
-            <SelectItem value="full_time">{labelJenisKontrak.full_time}</SelectItem>
-            <SelectItem value="part_time">{labelJenisKontrak.part_time}</SelectItem>
-            <SelectItem value="kontrak">{labelJenisKontrak.kontrak}</SelectItem>
-            <SelectItem value="magang">{labelJenisKontrak.magang}</SelectItem>
+            {Object.entries(LABEL_KONTRAK).map(([val, label]) => (
+              <SelectItem key={val} value={val}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
 
@@ -86,17 +143,24 @@ export function FilterLowongan({
         <Select
           value={modelKerja || "semua"}
           onValueChange={(value) => {
-            onModelKerjaChange?.(value === "semua" || value === null ? undefined : value);
+            onModelKerjaChange?.(
+              value === "semua" || value === null ? undefined : value
+            );
           }}
         >
-          <SelectTrigger className="w-[130px]">
-            <SelectValue placeholder="Model Kerja" />
+          <SelectTrigger className="w-[140px]">
+            <SelectValue>
+              {(val: string | null) =>
+                val ? (LABEL_MODEL[val] ?? val) : "Semua Model"
+              }
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="semua">Semua Model</SelectItem>
-            <SelectItem value="wfo">{labelModelKerja.wfo}</SelectItem>
-            <SelectItem value="wfh">{labelModelKerja.wfh}</SelectItem>
-            <SelectItem value="hybrid">{labelModelKerja.hybrid}</SelectItem>
+            {Object.entries(LABEL_MODEL).map(([val, label]) => (
+              <SelectItem key={val} value={val}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
 
@@ -107,28 +171,56 @@ export function FilterLowongan({
             onUrutChange?.(value ?? "terbaru");
           }}
         >
-          <SelectTrigger className="w-[140px]">
-            <SelectValue placeholder="Urutkan" />
+          <SelectTrigger className="w-[135px]">
+            <SelectValue>
+              {(val: string | null) =>
+                val ? (LABEL_URUT[val] ?? val) : "Terbaru"
+              }
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="terbaru">Terbaru</SelectItem>
-            <SelectItem value="terlama">Terlama</SelectItem>
-            <SelectItem value="judul_asc">Judul A-Z</SelectItem>
-            <SelectItem value="judul_desc">Judul Z-A</SelectItem>
+            {Object.entries(LABEL_URUT).map(([val, label]) => (
+              <SelectItem key={val} value={val}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
+
+        {adaFilterAktif && onReset && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 text-muted-foreground"
+            onClick={onReset}
+          >
+            <X className="mr-1 size-3.5" />
+            Reset
+          </Button>
+        )}
       </div>
 
       {/* Search */}
       <div className="relative w-full max-w-xs">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
-          placeholder="Cari lowongan..."
+          placeholder="Cari judul lowongan..."
           value={pencarian || ""}
           onChange={(e) => onSearchChange?.(e.target.value)}
-          className="pl-9"
+          className="pl-9 pr-8"
         />
+        {pencarian && (
+          <button
+            type="button"
+            aria-label="Hapus pencarian"
+            onClick={() => onSearchChange?.("")}
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        )}
       </div>
     </div>
   );

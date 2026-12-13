@@ -76,6 +76,18 @@ export const ambilDaftarPekerjaan = cache(async (filters?: FilterPekerjaan) => {
     query = query.eq("status_persetujuan", filters.status);
   }
 
+  if (filters?.hasil) {
+    query = query.eq("hasil", filters.hasil);
+  }
+
+  if (filters?.berulang === true) {
+    query = query.not("seri_id", "is", null);
+  }
+
+  if (filters?.privat === true) {
+    query = query.eq("privat", true);
+  }
+
   if (filters?.pencarian) {
     query = query.ilike("nama", `%${filters.pencarian}%`);
   }

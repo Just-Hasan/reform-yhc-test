@@ -53,15 +53,6 @@ export const ambilUserIdTerverifikasi = cache(
 );
 
 /**
- * Ambil sesi dari cookie. JANGAN dipakai untuk keputusan akses,
- * karena tidak diverifikasi. Gunakan ambilUserIdTerverifikasi() atau ambilPengguna().
- */
-export const ambilSesi = cache(async () => {
-  const supabase = await createClient();
-  return supabase.auth.getSession();
-});
-
-/**
  * Ambil objek pengguna penuh yang terautentikasi (per-request cached).
  */
 export const ambilPengguna = cache(async () => {

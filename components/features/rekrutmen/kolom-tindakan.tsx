@@ -59,11 +59,13 @@ export function KolomTindakan({
   const [hapusDialogOpen, setHapusDialogOpen] = useState(false);
 
   const handleLihat = () => {
-    router.push(`/rekrutmen/lowongan/${id}`);
+    if (onLihat) onLihat();
+    else router.push(`/rekrutmen/lowongan/${id}`);
   };
 
   const handleUbah = () => {
-    router.push(`/rekrutmen/lowongan/${id}/ubah`);
+    if (onUbah) onUbah();
+    else router.push(`/rekrutmen/lowongan/${id}/ubah`);
   };
 
   const handleHapusConfirm = () => {
@@ -126,7 +128,7 @@ export function KolomTindakan({
 
           {/* Hapus */}
           <DropdownMenuItem
-            onClick={() => setHapusDialogOpen(true)}
+            onClick={() => onHapus?.()}
             className="text-destructive focus:text-destructive"
           >
             <Trash2 className="size-4 mr-2" />

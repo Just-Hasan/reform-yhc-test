@@ -31,8 +31,8 @@ async function KontenPengingat() {
     ambilPengaturanPekerjaanHarian(),
   ]);
 
-  if (!profil || !["super_admin", "hcm"].includes(profil.peran)) {
-    redirect("/pekerjaan");
+  if (!profil) {
+    redirect("/login");
   }
 
   const defaultPengaturan = {

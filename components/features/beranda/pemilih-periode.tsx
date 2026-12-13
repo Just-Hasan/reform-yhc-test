@@ -68,8 +68,14 @@ export function PemilihPeriode({
             }
           }}
         >
-          <SelectTrigger className="w-[170px]" aria-label="Pilih periode">
-            <SelectValue placeholder="Pilih periode" />
+          <SelectTrigger className="w-[175px]" aria-label="Pilih periode">
+            <SelectValue>
+              {(val: string | null) =>
+                val
+                  ? (LABEL_PERIODE_TREN[val as PeriodeTren] ?? val)
+                  : "Pilih periode"
+              }
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {PERIODE_TREN.map((item) => (

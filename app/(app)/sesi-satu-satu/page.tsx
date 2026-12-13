@@ -22,8 +22,14 @@ interface HalamanSesiProps {
 async function KontenSesi({ searchParams }: HalamanSesiProps) {
   const [profil, params] = await Promise.all([ambilProfilSaya(), searchParams]);
 
-  if (!profil || (profil.peran !== "super_admin" && profil.peran !== "hcm")) {
-    redirect("/");
+  const bolehSesi =
+    profil &&
+    (profil.peran === "super_admin" ||
+      profil.peran === "hcm" ||
+      profil.akses_sesi_satu_satu);
+
+  if (!bolehSesi) {
+    redirect("/beranda");
   }
 
   const status =

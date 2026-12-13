@@ -69,8 +69,15 @@ export type StatistikLamaran = {
   bulanIni: number;
   bulanLalu: number;
   perStatus: { status: string; label: string; jumlah: number }[];
+  funnel: { status: string; label: string; jumlah: number }[];
   perLowongan: { judul: string; jumlah: number }[];
   tren: { bulan: string; label: string; jumlah: number }[];
+  /** Rata-rata hari dari melamar (dilamar_di) hingga diterima (diterima_di). */
+  timeToHireHari: number | null;
+  /** Rata-rata hari dari requisisi disetujui / terbit hingga diterima. */
+  timeToFillHari: number | null;
+  /** Jumlah kandidat diterima yang valid untuk metrik. */
+  jumlahDiterima: number;
 };
 
 /**
@@ -231,34 +238,72 @@ export async function buatTautanCv(pathCv: string): Promise<string | null> {
 }
 
 /**
- * Statistik pelamar untuk dashboard beranda: total, tren bulanan, sebaran
- * status, dan sebaran per lowongan.
+ * Statistik pelamar untuk dashboard & halaman Pelamar:
+ * total, tren bulanan, sebaran status/funnel, serta Time to Hire & Time to Fill.
  */
 export const ambilStatistikLamaran = cache(async (): Promise<StatistikLamaran> => {
   const admin = createClientAdmin();
 
-  const { data, error } = await admin
+  // Coba ambil beserta `diterima_di` dan tanggal requisisi/terbit lowongan;
+  // fallback otomatis jika kolom `diterima_di` belum dimigrasi.
+  let baris: Array<{
+    id: number;
+    status: string;
+    dilamar_di: string;
+    diterima_di?: string | null;
+    dikecualikan_metrik: boolean;
+    lowongan_id: number;
+    lowongan:
+      | {
+          id: number;
+          judul: string;
+          tanggal_requisisi_disetujui?: string | null;
+          tanggal_terbit?: string | null;
+        }
+      | null;
+  }> = [];
+
+  const hasilLengkap = await (admin as any)
     .from("lamaran")
     .select(
       `
-      id, status, dilamar_di, dikecualikan_metrik, lowongan_id,
-      lowongan:lowongan_id(id, judul)
+      id, status, dilamar_di, diterima_di, dikecualikan_metrik, lowongan_id,
+      lowongan:lowongan_id(id, judul, tanggal_requisisi_disetujui, tanggal_terbit)
     `
     );
 
-  if (error) {
-    console.error("Gagal mengambil statistik pelamar:", error.message);
+  if (hasilLengkap.error && hasilLengkap.error.code === "42703") {
+    const hasilDasar = await admin
+      .from("lamaran")
+      .select(
+        `
+        id, status, dilamar_di, dikecualikan_metrik, lowongan_id,
+        lowongan:lowongan_id(id, judul, tanggal_requisisi_disetujui, tanggal_terbit)
+      `
+      );
+    baris = (hasilDasar.data ?? []) as unknown as typeof baris;
+  } else if (hasilLengkap.error) {
+    console.error("Gagal mengambil statistik pelamar:", hasilLengkap.error.message);
     return {
       total: 0,
       bulanIni: 0,
       bulanLalu: 0,
       perStatus: [],
+      funnel: STATUS_LAMARAN.map((s) => ({
+        status: s,
+        label: LABEL_STATUS_LAMARAN[s] ?? s,
+        jumlah: 0,
+      })),
       perLowongan: [],
       tren: [],
+      timeToHireHari: null,
+      timeToFillHari: null,
+      jumlahDiterima: 0,
     };
+  } else {
+    baris = (hasilLengkap.data ?? []) as unknown as typeof baris;
   }
 
-  const baris = data ?? [];
   const bulanBerjalan = kunciBulanSekarang();
   const bulanSebelumnya = geserBulan(bulanBerjalan, -1);
 
@@ -269,9 +314,15 @@ export const ambilStatistikLamaran = cache(async (): Promise<StatistikLamaran> =
   let total = 0;
   let bulanIni = 0;
   let bulanLalu = 0;
+  let jumlahDiterima = 0;
+  let akumulasiHireHari = 0;
+  let sampelHire = 0;
+  let akumulasiFillHari = 0;
+  let sampelFill = 0;
+
+  const MS_PER_HARI = 1000 * 60 * 60 * 24;
 
   for (const item of baris) {
-    // Lamaran yang dikecualikan tidak masuk hitungan metrik
     if (item.dikecualikan_metrik) continue;
 
     total += 1;
@@ -281,7 +332,9 @@ export const ambilStatistikLamaran = cache(async (): Promise<StatistikLamaran> =
       (penghitungStatus.get(item.status) ?? 0) + 1
     );
 
-    const lowongan = item.lowongan as unknown as { judul: string } | null;
+    const lowongan = Array.isArray(item.lowongan)
+      ? item.lowongan[0]
+      : item.lowongan;
     const judul = lowongan?.judul ?? "Lowongan dihapus";
     penghitungLowongan.set(judul, (penghitungLowongan.get(judul) ?? 0) + 1);
 
@@ -289,6 +342,32 @@ export const ambilStatistikLamaran = cache(async (): Promise<StatistikLamaran> =
     penghitungBulan.set(bulan, (penghitungBulan.get(bulan) ?? 0) + 1);
     if (bulan === bulanBerjalan) bulanIni += 1;
     if (bulan === bulanSebelumnya) bulanLalu += 1;
+
+    // Hitung Time to Hire & Time to Fill untuk kandidat yang Diterima
+    if (item.status === "diterima") {
+      jumlahDiterima += 1;
+      if (item.diterima_di) {
+        const tDiterima = new Date(item.diterima_di).getTime();
+        const tLamar = new Date(item.dilamar_di).getTime();
+        if (Number.isFinite(tDiterima) && Number.isFinite(tLamar)) {
+          akumulasiHireHari += Math.max(0, (tDiterima - tLamar) / MS_PER_HARI);
+          sampelHire += 1;
+        }
+
+        const awalFillStr =
+          lowongan?.tanggal_requisisi_disetujui ?? lowongan?.tanggal_terbit;
+        if (awalFillStr) {
+          const tAwalFill = new Date(awalFillStr).getTime();
+          if (Number.isFinite(tDiterima) && Number.isFinite(tAwalFill)) {
+            akumulasiFillHari += Math.max(
+              0,
+              (tDiterima - tAwalFill) / MS_PER_HARI
+            );
+            sampelFill += 1;
+          }
+        }
+      }
+    }
   }
 
   const kunciTren = Array.from({ length: 6 }, (_, i) =>
@@ -306,6 +385,11 @@ export const ambilStatistikLamaran = cache(async (): Promise<StatistikLamaran> =
         jumlah,
       }))
       .sort((a, b) => b.jumlah - a.jumlah),
+    funnel: STATUS_LAMARAN.map((s) => ({
+      status: s,
+      label: LABEL_STATUS_LAMARAN[s] ?? s,
+      jumlah: penghitungStatus.get(s) ?? 0,
+    })),
     perLowongan: [...penghitungLowongan.entries()]
       .map(([judul, jumlah]) => ({ judul, jumlah }))
       .sort((a, b) => b.jumlah - a.jumlah)
@@ -315,5 +399,267 @@ export const ambilStatistikLamaran = cache(async (): Promise<StatistikLamaran> =
       label: NAMA_BULAN[Number(bulan.slice(5, 7)) - 1] ?? bulan,
       jumlah: penghitungBulan.get(bulan) ?? 0,
     })),
+    timeToHireHari:
+      sampelHire > 0
+        ? Math.round((akumulasiHireHari / sampelHire) * 10) / 10
+        : null,
+    timeToFillHari:
+      sampelFill > 0
+        ? Math.round((akumulasiFillHari / sampelFill) * 10) / 10
+        : null,
+    jumlahDiterima,
   };
 });
+
+export type BarisMetrikPerLowongan = {
+  lowonganId: number;
+  judul: string;
+  unit: string | null;
+  status: string;
+  jumlahPosisi: number;
+  tanggalRequisisi: string | null;
+  tanggalTerbit: string | null;
+  totalPelamar: number;
+  diterima: number;
+  rataTimeToHire: number | null;
+  rataTimeToFill: number | null;
+  rataInternalDelay: number | null;
+};
+
+export type BarisDetailDiterima = {
+  id: number;
+  nama: string;
+  email: string;
+  lowonganId: number;
+  judulLowongan: string;
+  unit: string | null;
+  tanggalRequisisi: string | null;
+  tanggalTerbit: string | null;
+  sumberAwalFill: "Requisisi" | "Terbit" | null;
+  tanggalMelamar: string;
+  tanggalDiterima: string | null;
+  timeToHireHari: number | null;
+  timeToFillHari: number | null;
+  internalDelayHari: number | null;
+};
+
+export type DataMetrikRekrutmen = {
+  ringkasan: StatistikLamaran & {
+    internalDelayHari: number | null;
+    rasioPenerimaan: number;
+  };
+  perLowongan: BarisMetrikPerLowongan[];
+  detailDiterima: BarisDetailDiterima[];
+};
+
+/**
+ * Ambil data lengkap analitik Time to Hire & Time to Fill untuk tab khusus
+ * dan ekspor Excel (.xlsx).
+ */
+export const ambilMetrikRekrutmen = cache(
+  async (): Promise<DataMetrikRekrutmen> => {
+    const admin = createClientAdmin();
+    const statistik = await ambilStatistikLamaran();
+
+    let baris: Array<{
+      id: number;
+      nama: string;
+      email: string;
+      status: string;
+      dilamar_di: string;
+      diterima_di?: string | null;
+      dikecualikan_metrik: boolean;
+      lowongan_id: number;
+      lowongan:
+        | {
+            id: number;
+            judul: string;
+            unit: string | null;
+            status: string;
+            jumlah_posisi: number;
+            tanggal_requisisi_disetujui: string | null;
+            tanggal_terbit: string | null;
+          }
+        | null;
+    }> = [];
+
+    const hasil = await (admin as any)
+      .from("lamaran")
+      .select(
+        `
+        id, nama, email, status, dilamar_di, diterima_di, dikecualikan_metrik, lowongan_id,
+        lowongan:lowongan_id(id, judul, unit, status, jumlah_posisi, tanggal_requisisi_disetujui, tanggal_terbit)
+      `
+      )
+      .order("dilamar_di", { ascending: false });
+
+    if (hasil.error && hasil.error.code === "42703") {
+      const fallback = await admin
+        .from("lamaran")
+        .select(
+          `
+          id, nama, email, status, dilamar_di, dikecualikan_metrik, lowongan_id,
+          lowongan:lowongan_id(id, judul, unit, status, jumlah_posisi, tanggal_requisisi_disetujui, tanggal_terbit)
+        `
+        )
+        .order("dilamar_di", { ascending: false });
+      baris = (fallback.data ?? []) as unknown as typeof baris;
+    } else if (!hasil.error) {
+      baris = (hasil.data ?? []) as unknown as typeof baris;
+    }
+
+    const MS_PER_HARI = 1000 * 60 * 60 * 24;
+    const bulat1 = (n: number) => Math.round(n * 10) / 10;
+
+    const petaLowongan = new Map<
+      number,
+      {
+        lowonganId: number;
+        judul: string;
+        unit: string | null;
+        status: string;
+        jumlahPosisi: number;
+        tanggalRequisisi: string | null;
+        tanggalTerbit: string | null;
+        totalPelamar: number;
+        diterima: number;
+        hireList: number[];
+        fillList: number[];
+        delayList: number[];
+      }
+    >();
+
+    const detailDiterima: BarisDetailDiterima[] = [];
+    const semuaDelay: number[] = [];
+
+    for (const item of baris) {
+      if (item.dikecualikan_metrik) continue;
+
+      const low = Array.isArray(item.lowongan)
+        ? item.lowongan[0]
+        : item.lowongan;
+      const lid = item.lowongan_id;
+
+      let grup = petaLowongan.get(lid);
+      if (!grup) {
+        grup = {
+          lowonganId: lid,
+          judul: low?.judul ?? "Lowongan dihapus",
+          unit: low?.unit ?? null,
+          status: low?.status ?? "ditutup",
+          jumlahPosisi: low?.jumlah_posisi ?? 1,
+          tanggalRequisisi: low?.tanggal_requisisi_disetujui ?? null,
+          tanggalTerbit: low?.tanggal_terbit ?? null,
+          totalPelamar: 0,
+          diterima: 0,
+          hireList: [],
+          fillList: [],
+          delayList: [],
+        };
+        petaLowongan.set(lid, grup);
+      }
+
+      grup.totalPelamar += 1;
+
+      if (item.status === "diterima") {
+        grup.diterima += 1;
+
+        let hireHari: number | null = null;
+        let fillHari: number | null = null;
+        let delayHari: number | null = null;
+        let sumberAwalFill: "Requisisi" | "Terbit" | null = null;
+
+        const awalFillStr =
+          low?.tanggal_requisisi_disetujui ?? low?.tanggal_terbit ?? null;
+        if (low?.tanggal_requisisi_disetujui) sumberAwalFill = "Requisisi";
+        else if (low?.tanggal_terbit) sumberAwalFill = "Terbit";
+
+        if (item.diterima_di) {
+          const tDiterima = new Date(item.diterima_di).getTime();
+          const tLamar = new Date(item.dilamar_di).getTime();
+          if (Number.isFinite(tDiterima) && Number.isFinite(tLamar)) {
+            hireHari = bulat1(Math.max(0, (tDiterima - tLamar) / MS_PER_HARI));
+            grup.hireList.push(hireHari);
+          }
+
+          if (awalFillStr) {
+            const tAwal = new Date(awalFillStr).getTime();
+            if (Number.isFinite(tDiterima) && Number.isFinite(tAwal)) {
+              fillHari = bulat1(Math.max(0, (tDiterima - tAwal) / MS_PER_HARI));
+              grup.fillList.push(fillHari);
+            }
+          }
+
+          if (hireHari !== null && fillHari !== null) {
+            delayHari = bulat1(Math.max(0, fillHari - hireHari));
+            grup.delayList.push(delayHari);
+            semuaDelay.push(delayHari);
+          }
+        }
+
+        detailDiterima.push({
+          id: item.id,
+          nama: item.nama,
+          email: item.email,
+          lowonganId: lid,
+          judulLowongan: grup.judul,
+          unit: grup.unit,
+          tanggalRequisisi: grup.tanggalRequisisi,
+          tanggalTerbit: grup.tanggalTerbit,
+          sumberAwalFill,
+          tanggalMelamar: item.dilamar_di,
+          tanggalDiterima: item.diterima_di ?? null,
+          timeToHireHari: hireHari,
+          timeToFillHari: fillHari,
+          internalDelayHari: delayHari,
+        });
+      }
+    }
+
+    const rata = (arr: number[]) =>
+      arr.length > 0
+        ? bulat1(arr.reduce((sum, v) => sum + v, 0) / arr.length)
+        : null;
+
+    const perLowongan: BarisMetrikPerLowongan[] = [...petaLowongan.values()]
+      .map((g) => ({
+        lowonganId: g.lowonganId,
+        judul: g.judul,
+        unit: g.unit,
+        status: g.status,
+        jumlahPosisi: g.jumlahPosisi,
+        tanggalRequisisi: g.tanggalRequisisi,
+        tanggalTerbit: g.tanggalTerbit,
+        totalPelamar: g.totalPelamar,
+        diterima: g.diterima,
+        rataTimeToHire: rata(g.hireList),
+        rataTimeToFill: rata(g.fillList),
+        rataInternalDelay: rata(g.delayList),
+      }))
+      .sort((a, b) => b.diterima - a.diterima || b.totalPelamar - a.totalPelamar);
+
+    const internalDelayHari =
+      semuaDelay.length > 0
+        ? rata(semuaDelay)
+        : statistik.timeToFillHari !== null && statistik.timeToHireHari !== null
+          ? bulat1(
+              Math.max(0, statistik.timeToFillHari - statistik.timeToHireHari)
+            )
+          : null;
+
+    const rasioPenerimaan =
+      statistik.total > 0
+        ? bulat1((statistik.jumlahDiterima / statistik.total) * 100)
+        : 0;
+
+    return {
+      ringkasan: {
+        ...statistik,
+        internalDelayHari,
+        rasioPenerimaan,
+      },
+      perLowongan,
+      detailDiterima,
+    };
+  }
+);

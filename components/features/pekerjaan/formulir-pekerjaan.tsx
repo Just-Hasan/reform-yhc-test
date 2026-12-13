@@ -44,6 +44,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import { toast } from "sonner";
+import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
 import { buatPekerjaan } from "@/lib/actions/pekerjaan";
 import { FormPengulangan } from "@/components/features/pekerjaan/form-pengulangan";
 import type { AturanBerulangFormValue } from "@/components/features/pekerjaan/form-pengulangan";
@@ -100,6 +102,8 @@ interface FormulirPekerjaanProps {
   kategori: Array<{ id: number; nama: string }>;
   pengguna: Array<{ id: string; nama: string }>;
   currentUserId?: string;
+  onSuccess?: (id?: number) => void;
+  onCancel?: () => void;
 }
 
 const skemaFormPekerjaan = z
@@ -160,12 +164,9 @@ type FormPekerjaanValues = z.infer<typeof skemaFormPekerjaan>;
 /** Teks kosong/spasi saja menjadi undefined, agar tidak terkirim sebagai "". */
 const teks = (v?: string) => v?.trim() || undefined;
 
-/** Tanggal lokal YYYY-MM-DD (toISOString() bisa mundur sehari di zona WITA). */
+/** Tanggal hari ini di zona WITA (konsisten antara SSR dan klien). */
 function hariIni(): string {
-  const d = new Date();
-  const bulan = String(d.getMonth() + 1).padStart(2, "0");
-  const hari = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${bulan}-${hari}`;
+  return tanggalHariIniWita();
 }
 
 /** Validasi tahap. Mengembalikan pesan error, atau null bila valid. */
@@ -258,6 +259,8 @@ export function FormulirPekerjaan({
   kategori,
   pengguna,
   currentUserId,
+  onSuccess,
+  onCancel,
 }: FormulirPekerjaanProps) {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
@@ -395,8 +398,14 @@ export function FormulirPekerjaan({
         return;
       }
 
-      router.push("/pekerjaan");
-      router.refresh();
+      toast.success(respons.pesan ?? "Pekerjaan berhasil dibuat");
+      if (onSuccess) {
+        onSuccess(respons.data?.id);
+        router.refresh();
+      } else {
+        router.push("/pekerjaan");
+        router.refresh();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Terjadi kesalahan");
     } finally {
@@ -745,7 +754,11 @@ export function FormulirPekerjaan({
 
       {/* Submit */}
       <div className="flex justify-end gap-3 pt-4">
-        <Button type="button" variant="outline" onClick={() => router.back()}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => (onCancel ? onCancel() : router.back())}
+        >
           Batal
         </Button>
         <Button type="submit" disabled={isLoading} size="lg">

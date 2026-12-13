@@ -5,7 +5,8 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { CheckCircle2, FileText, Loader2, Upload } from "lucide-react";
+import Link from "next/link";
+import { Check, CheckCircle2, Copy, FileText, Loader2, Search, Upload } from "lucide-react";
 import { NAMA_ORGANISASI } from "@/lib/label-karir";
 import { cn } from "@/lib/utils";
 import { applyToJob } from "@/lib/actions/lamaran";
@@ -40,6 +41,8 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [kodeLacak, setKodeLacak] = useState<string | null>(null);
+  const [tersalin, setTersalin] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [isWidgetReady, setIsWidgetReady] = useState(!SITE_KEY);
   const [namaBerkas, setNamaBerkas] = useState("");
@@ -121,6 +124,8 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
       const result = await applyToJob(lowonganId, formData);
 
       if (result.berhasil) {
+        const data = result.data as { kodeLacak?: string } | undefined;
+        setKodeLacak(data?.kodeLacak ?? null);
         setSuccess(true);
         return;
       }
@@ -150,9 +155,58 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
         </span>
         <h3 className="mt-4 text-lg font-semibold">Lamaran terkirim</h3>
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-          Terima kasih. Lamaran Anda sudah kami terima. Silakan cek email Anda
-          untuk konfirmasi.
+          Terima kasih. Lamaran Anda sudah kami terima. Simpan kode pelacakan di
+          bawah ini untuk memantau status lamaran kapan saja tanpa perlu login.
         </p>
+
+        {kodeLacak && (
+          <div className="mt-5 w-full max-w-sm space-y-3 rounded-xl border bg-background p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Kode Pelacakan Lamaran
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              <code className="rounded-lg bg-muted px-3 py-1.5 font-mono text-base font-bold tracking-wider">
+                {kodeLacak}
+              </code>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  navigator.clipboard?.writeText(kodeLacak);
+                  setTersalin(true);
+                  setTimeout(() => setTersalin(false), 2000);
+                }}
+              >
+                {tersalin ? (
+                  <>
+                    <Check className="mr-1 size-3.5 text-emerald-600" />
+                    Tersalin
+                  </>
+                ) : (
+                  <>
+                    <Copy className="mr-1 size-3.5" />
+                    Salin
+                  </>
+                )}
+              </Button>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full"
+              nativeButton={false}
+              render={
+                <Link
+                  href={`/karir/lacak?kode=${encodeURIComponent(kodeLacak)}`}
+                />
+              }
+            >
+              <Search className="mr-1.5 size-3.5" />
+              Pantau Status Lamaran
+            </Button>
+          </div>
+        )}
       </div>
     );
   }

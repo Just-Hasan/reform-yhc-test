@@ -7,7 +7,9 @@
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { MapPin, Calendar } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
+import { MapPin, Calendar, Pencil } from "lucide-react";
 import { format } from "date-fns";
 import { id } from "date-fns/locale";
 import { BadgeStatus } from "./badge-status";
@@ -17,9 +19,17 @@ import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
 
 interface KartuLowonganProps {
   lowongan: JobPostingDomain;
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  onUbah?: () => void;
 }
 
-export function KartuLowongan({ lowongan }: KartuLowonganProps) {
+export function KartuLowongan({
+  lowongan,
+  checked = false,
+  onCheckedChange,
+  onUbah,
+}: KartuLowonganProps) {
   const expired = isExpired(lowongan);
 
   // Hitung sisa hari secara deterministik berbasis tanggal WITA
@@ -36,9 +46,39 @@ export function KartuLowongan({ lowongan }: KartuLowonganProps) {
   }
 
   return (
-    <Link href={`/rekrutmen/lowongan/${lowongan.id}`}>
-      <Card className="h-full transition-colors hover:bg-muted/50 cursor-pointer">
-        <CardHeader className="pb-2">
+    <div className="relative group">
+      {onCheckedChange && (
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-1">
+          {onUbah && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="opacity-0 group-hover:opacity-100 transition-opacity"
+              aria-label={`Ubah ${lowongan.judul}`}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onUbah();
+              }}
+            >
+              <Pencil className="size-3.5" />
+            </Button>
+          )}
+          <Checkbox
+            checked={checked}
+            onCheckedChange={(v) => onCheckedChange(Boolean(v))}
+            aria-label={`Pilih ${lowongan.judul}`}
+          />
+        </div>
+      )}
+      <Link href={`/rekrutmen/lowongan/${lowongan.id}`}>
+        <Card
+          className={`h-full transition-colors hover:bg-muted/50 cursor-pointer ${
+            checked ? "border-primary/60 bg-primary/[0.03]" : ""
+          }`}
+        >
+          <CardHeader className="pb-2 pr-14">
           <div className="flex items-start justify-between gap-2">
             <div className="flex-1 min-w-0">
               <CardTitle className="text-base font-medium line-clamp-2">
@@ -106,5 +146,6 @@ export function KartuLowongan({ lowongan }: KartuLowonganProps) {
         </CardContent>
       </Card>
     </Link>
+    </div>
   );
 }
