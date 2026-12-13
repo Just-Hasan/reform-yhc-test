@@ -8,7 +8,6 @@
 
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import type { User } from "@supabase/supabase-js";
 import { gabungOpsiCookie } from "./supabase/helper/opsi-cookie";
 
 /**
@@ -33,10 +32,15 @@ function validasiLingkungan(): void {
 const RUTE_DILINDUNGI = [
   "/beranda",
   "/pekerjaan",
+  "/follow-up",
   "/persetujuan",
   "/profil",
   "/pengguna",
   "/pengaturan",
+  "/kategori",
+  "/kegiatan",
+  "/ulang-tahun",
+  "/pengingat",
   "/rekrutmen",
   "/sesi-satu-satu",
 ];
@@ -104,31 +108,31 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  // 4. Cek pengguna (sekaligus memicu refresh token bila perlu)
-  let user: User | null = null;
+  // 4. Cek pengguna memakai getClaims() (verifikasi lokal via JWKS bila asymmetric,
+  // fallback otomatis ke getUser() bila symmetric, sekaligus refresh token bila perlu)
+  let sudahLogin = false;
 
   try {
-    const { data, error } = await supabase.auth.getUser();
+    const { data, error } = await supabase.auth.getClaims();
 
-    if (!error) {
-      user = data.user;
-    } else if (error.name === "AuthSessionMissingError") {
-      // Pengunjung tanpa sesi: normal, tidak perlu dicatat
-    } else {
-      console.warn("[Auth] getUser error:", error.message);
+    if (!error && data?.claims?.sub) {
+      sudahLogin = true;
+    } else if (error && error.name !== "AuthSessionMissingError") {
+      console.warn("[Auth] getClaims error:", error.message);
 
-      // Coba refresh manual bila terkait token
+      // Coba refresh manual bila terkait token kedaluwarsa/tidak valid
       if (
         error.message.includes("refresh_token") ||
         error.message.includes("Invalid") ||
-        error.message.includes("expired")
+        error.message.includes("expired") ||
+        error.message.includes("JWT")
       ) {
         const { error: refreshError } = await supabase.auth.refreshSession();
         if (refreshError) {
           console.error("[Auth] Refresh failed:", refreshError.message);
         } else {
-          const { data: refreshed } = await supabase.auth.getUser();
-          user = refreshed.user;
+          const { data: refreshed } = await supabase.auth.getClaims();
+          sudahLogin = Boolean(refreshed?.claims?.sub);
         }
       }
     }
@@ -146,14 +150,14 @@ export async function proxy(request: NextRequest) {
   );
 
   // 6. Redirect
-  if (user && adalahRutePublik) {
+  if (sudahLogin && adalahRutePublik) {
     // Sudah login tapi membuka halaman login/register
     const url = request.nextUrl.clone();
     url.pathname = "/pekerjaan";
     return redirectDenganCookie(url, supabaseResponse);
   }
 
-  if (!user && adalahRuteDilindungi) {
+  if (!sudahLogin && adalahRuteDilindungi) {
     // Belum login: arahkan ke login dengan return URL
     const url = request.nextUrl.clone();
     url.pathname = "/login";

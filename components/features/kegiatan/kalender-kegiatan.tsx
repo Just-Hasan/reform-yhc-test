@@ -5,7 +5,8 @@
  * Menggunakan dynamic import untuk SSR compatibility
  */
 
-import { useState, useCallback, useEffect, lazy, Suspense } from "react";
+import { useState, useCallback, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { PanelHari } from "@/components/features/kegiatan/panel-hari";
@@ -17,8 +18,18 @@ import { hapusKegiatan } from "@/lib/actions/kegiatan";
 import type { Kegiatan, ScopeEdit, KejadianKegiatan } from "@/lib/schemas/kegiatan";
 import { Plus, Calendar as CalendarIcon } from "lucide-react";
 
-// Lazy load FullCalendar dan plugin
-const FullCalendar = lazy(() => import("@fullcalendar/react").then((mod) => ({ default: mod.default })));
+// Satu chunk dinamis (client-only) untuk FullCalendar + semua plugin (hindari double waterfall)
+const FullCalendarView = dynamic(() => import("./fullcalendar-view"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-[560px] items-center justify-center rounded-lg bg-muted/30 animate-pulse">
+      <div className="text-center space-y-2">
+        <CalendarIcon className="mx-auto size-10 text-muted-foreground/50" />
+        <p className="text-sm text-muted-foreground">Memuat kalender...</p>
+      </div>
+    </div>
+  ),
+});
 
 interface KalenderKegiatanProps {
   kegiatanList: Kegiatan[];
@@ -27,8 +38,10 @@ interface KalenderKegiatanProps {
 
 export function KalenderKegiatan({ kegiatanList, canWrite }: KalenderKegiatanProps) {
   // State
-  const [events, setEvents] = useState<any[]>([]);
-  const [plugins, setPlugins] = useState<any[]>([]);
+  const events = useMemo(
+    () => konversiSemuaKegiatanKeEvents(kegiatanList),
+    [kegiatanList]
+  );
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelTanggal, setPanelTanggal] = useState<string>("");
 
@@ -43,29 +56,6 @@ export function KalenderKegiatan({ kegiatanList, canWrite }: KalenderKegiatanPro
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteKegiatan, setDeleteKegiatan] = useState<Kegiatan | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-
-  // Load plugins on client side
-  useEffect(() => {
-    Promise.all([
-      import("@fullcalendar/daygrid"),
-      import("@fullcalendar/timegrid"),
-      import("@fullcalendar/interaction"),
-      import("@fullcalendar/rrule"),
-    ]).then(([dayGrid, timeGrid, interaction, rrule]) => {
-      setPlugins([
-        dayGrid.default,
-        timeGrid.default,
-        interaction.default,
-        rrule.default,
-      ]);
-    });
-  }, []);
-
-  // Initialize events
-  useEffect(() => {
-    const initialEvents = konversiSemuaKegiatanKeEvents(kegiatanList);
-    setEvents(initialEvents);
-  }, [kegiatanList]);
 
   // Refresh handler
   const handleSuccess = useCallback(() => {
@@ -144,13 +134,6 @@ export function KalenderKegiatan({ kegiatanList, canWrite }: KalenderKegiatanPro
     }
   }, [deleteKegiatan, handleSuccess]);
 
-  // Loading fallback
-  const LoadingFallback = (
-    <div className="flex items-center justify-center h-[500px] bg-muted rounded-lg">
-      <CalendarIcon className="size-8 animate-pulse text-muted-foreground" />
-    </div>
-  );
-
   return (
     <div className="flex gap-4 h-[calc(100vh-200px)] min-h-[600px]">
       {/* Kalender */}
@@ -169,40 +152,12 @@ export function KalenderKegiatan({ kegiatanList, canWrite }: KalenderKegiatanPro
 
         {/* FullCalendar */}
         <div className="flex-1 p-4 overflow-auto">
-          {plugins.length > 0 ? (
-            <Suspense fallback={LoadingFallback}>
-              <FullCalendar
-                key={refreshKey}
-                plugins={plugins}
-                initialView="dayGridMonth"
-                headerToolbar={{
-                  left: "prev,next today",
-                  center: "title",
-                  right: "dayGridMonth,timeGridWeek,timeGridDay",
-                }}
-                locale="id"
-                timeZone="local"
-                events={events}
-                editable={false}
-                selectable={true}
-                selectMirror={true}
-                dayMaxEvents={3}
-                weekends={true}
-                dateClick={handleDateClick}
-                eventClick={handleEventClick}
-                buttonText={{
-                  today: "Hari Ini",
-                  month: "Bulan",
-                  week: "Minggu",
-                  day: "Hari",
-                }}
-                eventDisplay="block"
-                height="auto"
-              />
-            </Suspense>
-          ) : (
-            LoadingFallback
-          )}
+          <FullCalendarView
+            key={refreshKey}
+            events={events}
+            onDateClick={handleDateClick}
+            onEventClick={handleEventClick}
+          />
         </div>
       </div>
 

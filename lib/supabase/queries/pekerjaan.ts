@@ -9,7 +9,7 @@
  */
 
 import { cache } from "react";
-import { createClient } from "../server";
+import { ambilUserIdTerverifikasi, createClient } from "../server";
 import type { FilterPekerjaan } from "../../schemas/pekerjaan";
 
 /**
@@ -221,16 +221,13 @@ export const ambilAntreanPersetujuan = cache(async () => {
  * Ambil pekerjaan saya (milik pengguna yang login).
  */
 export const ambilPekerjaanSaya = cache(async () => {
-  const supabase = await createClient();
+  const userId = await ambilUserIdTerverifikasi();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  if (!userId) {
     return [];
   }
 
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("pekerjaan")
     .select(`
@@ -238,7 +235,7 @@ export const ambilPekerjaanSaya = cache(async () => {
       profil:pembuat_id(id, nama),
       penanggung_jawab:penanggung_jawab_id(id, nama)
     `)
-    .or(`pembuat_id.eq.${user.id},penanggung_jawab_id.eq.${user.id}`)
+    .or(`pembuat_id.eq.${userId},penanggung_jawab_id.eq.${userId}`)
     .is("dihapus_di", null)
     .order("dibuat_di", { ascending: false });
 

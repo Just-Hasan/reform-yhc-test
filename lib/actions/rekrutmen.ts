@@ -7,6 +7,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import {
   jobPostingInputSchema,
   jobPostingPublishSchema,
@@ -70,32 +71,44 @@ function formatIssueZod(
 }
 
 /**
- * Cek apakah user adalah super_admin atau hcm
+ * Cek apakah user adalah super_admin atau hcm (ter-cache per request).
  */
 async function cekAksesRekrutmen(): Promise<{
   punyaAkses: boolean;
   userId: string | null;
 }> {
-  const supabase = await createClient();
+  const profil = await ambilProfilSaya();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  if (!profil) {
     return { punyaAkses: false, userId: null };
   }
 
-  const { data: profil } = await supabase
-    .from("profil")
-    .select("peran")
-    .eq("id", user.id)
-    .single();
-
   const punyaAkses =
-    profil?.peran === "super_admin" || profil?.peran === "hcm";
+    profil.peran === "super_admin" || profil.peran === "hcm";
 
-  return { punyaAkses, userId: user.id };
+  return { punyaAkses, userId: profil.id };
+}
+
+/**
+ * Ambil opsi ringkas lowongan (hanya id & judul) untuk dropdown filter.
+ * Jauh lebih ringan daripada `getJobPostingList` yang menarik deskripsi & persyaratan penuh.
+ */
+export async function ambilOpsiLowongan(): Promise<
+  { id: number; judul: string }[]
+> {
+  const { punyaAkses } = await cekAksesRekrutmen();
+  if (!punyaAkses) return [];
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("lowongan")
+    .select("id, judul")
+    .is("dihapus_di", null)
+    .order("dibuat_di", { ascending: false })
+    .limit(100);
+
+  if (error || !data) return [];
+  return data;
 }
 
 // =====================================================

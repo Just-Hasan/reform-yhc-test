@@ -1,28 +1,24 @@
-import { cookies } from "next/headers";
-import { createClient } from "./server";
+import { cache } from "react";
+import { ambilUserIdTerverifikasi, createClient } from "./server";
 
 /**
- * Ambil profil pengguna yang sedang login dari database.
- * Menggabungkan data dari auth.users dan tabel profil.
+ * Ambil profil pengguna yang sedang login dari database (per-request cached).
  */
-export async function ambilProfil() {
-  const supabase = await createClient();
+export const ambilProfil = cache(async () => {
+  const userId = await ambilUserIdTerverifikasi();
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
+  if (!userId) {
     return null;
   }
+
+  const supabase = await createClient();
 
   // Ambil profil dari tabel profil
   const { data: profil, error: profilError } = await supabase
     .from("profil")
     .select("*")
-    .eq("id", user.id)
-    .single();
+    .eq("id", userId)
+    .maybeSingle();
 
   if (profilError) {
     console.error("Gagal mengambil profil:", profilError);
@@ -30,7 +26,7 @@ export async function ambilProfil() {
   }
 
   return profil;
-}
+});
 
 /**
  * Ambil peran pengguna yang sedang login.

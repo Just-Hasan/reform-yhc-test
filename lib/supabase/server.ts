@@ -1,12 +1,14 @@
+import { cache } from "react";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { gabungOpsiCookie } from "@/supabase/helper/opsi-cookie";
 
 /**
  * Konfigurasi untuk klien Supabase server-side.
- * Menggunakan cookie untuk menyimpan dan mengambil sesi.
+ * Dibungkus React.cache() agar dalam satu request RSC / Server Action
+ * tidak membuat klien dan membaca cookies berulang kali.
  */
-export async function createClient() {
+export const createClient = cache(async () => {
   const cookieStore = await cookies();
 
   return createServerClient(
@@ -30,22 +32,39 @@ export async function createClient() {
       },
     }
   );
-}
+});
+
+/**
+ * Ambil ID pengguna terverifikasi (per-request cached).
+ * Memakai `getClaims()` sehingga memverifikasi JWT secara lokal via JWKS
+ * tanpa round-trip ke server Auth (otomatis fallback ke getUser() untuk HS256).
+ */
+export const ambilUserIdTerverifikasi = cache(
+  async (): Promise<string | null> => {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.getClaims();
+
+    if (error || !data?.claims?.sub) {
+      return null;
+    }
+
+    return data.claims.sub;
+  }
+);
 
 /**
  * Ambil sesi dari cookie. JANGAN dipakai untuk keputusan akses,
- * karena tidak diverifikasi ke server Auth. Gunakan ambilPengguna().
+ * karena tidak diverifikasi. Gunakan ambilUserIdTerverifikasi() atau ambilPengguna().
  */
-export async function ambilSesi() {
+export const ambilSesi = cache(async () => {
   const supabase = await createClient();
   return supabase.auth.getSession();
-}
+});
 
 /**
- * Ambil pengguna yang terautentikasi (diverifikasi ke server Auth).
- * Jika tidak ada sesi, hasilnya berisi error dan user null.
+ * Ambil objek pengguna penuh yang terautentikasi (per-request cached).
  */
-export async function ambilPengguna() {
+export const ambilPengguna = cache(async () => {
   const supabase = await createClient();
   return supabase.auth.getUser();
-}
+});

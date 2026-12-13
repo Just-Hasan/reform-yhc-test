@@ -5,6 +5,14 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "5mb",
     },
+    optimizePackageImports: [
+      "lucide-react",
+      "recharts",
+      "date-fns",
+      "@base-ui/react",
+      "@fullcalendar/core",
+      "@fullcalendar/react",
+    ],
   },
 };
 

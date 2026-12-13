@@ -7,7 +7,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { createClient } from "@/lib/supabase/server";
+import { ambilUserIdTerverifikasi, createClient } from "@/lib/supabase/server";
 import {
   uuidSchema,
   skemaSimpanFollowUp,
@@ -93,11 +93,9 @@ export async function ambilCatatan(
 
   const supabase = await createClient();
 
-  // Verifikasi sesi
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  // Verifikasi sesi (ter-cache per request)
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
@@ -178,11 +176,9 @@ export async function ambilDaftarCatatan(params?: {
 
   const supabase = await createClient();
 
-  // Verifikasi sesi
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  // Verifikasi sesi (ter-cache per request)
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
     return {
       catatan: [],
       total: 0,
@@ -211,15 +207,15 @@ export async function ambilDaftarCatatan(params?: {
   // Filter berdasarkan parameter
   switch (filter) {
     case "punya_saya":
-      query = query.eq("pemilik_id", user.id);
+      query = query.eq("pemilik_id", userId);
       break;
     case "publik":
-      query = query.eq("visibilitas", "publik").neq("pemilik_id", user.id);
+      query = query.eq("visibilitas", "publik").neq("pemilik_id", userId);
       break;
     case "semua":
     default:
       // Semua yang bisa dilihat: punya sendiri + publik
-      query = query.or(`pemilik_id.eq.${user.id},visibilitas.eq.publik`);
+      query = query.or(`pemilik_id.eq.${userId},visibilitas.eq.publik`);
       break;
   }
 

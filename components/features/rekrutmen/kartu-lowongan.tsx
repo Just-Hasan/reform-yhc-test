@@ -13,6 +13,7 @@ import { id } from "date-fns/locale";
 import { BadgeStatus } from "./badge-status";
 import type { JobPostingDomain } from "@/lib/mappers/job-posting.mapper";
 import { labelJenisKontrak, labelModelKerja, isExpired } from "@/lib/mappers/job-posting.mapper";
+import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
 
 interface KartuLowonganProps {
   lowongan: JobPostingDomain;
@@ -21,15 +22,14 @@ interface KartuLowonganProps {
 export function KartuLowongan({ lowongan }: KartuLowonganProps) {
   const expired = isExpired(lowongan);
 
-  // Hitung sisa hari
+  // Hitung sisa hari secara deterministik berbasis tanggal WITA
   let sisaHari: number | null = null;
   if (lowongan.status === "terbit" && lowongan.berakhirPada) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const endDate = new Date(lowongan.berakhirPada);
-    endDate.setHours(0, 0, 0, 0);
-    const diffTime = endDate.getTime() - today.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const [ty, tm, td] = tanggalHariIniWita().split("-").map(Number);
+    const [ey, em, ed] = lowongan.berakhirPada.split("T")[0].split("-").map(Number);
+    const todayUtc = Date.UTC(ty, tm - 1, td);
+    const endUtc = Date.UTC(ey, em - 1, ed);
+    const diffDays = Math.ceil((endUtc - todayUtc) / (1000 * 60 * 60 * 24));
     if (diffDays >= 0) {
       sisaHari = diffDays;
     }

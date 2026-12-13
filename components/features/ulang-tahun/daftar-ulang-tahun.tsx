@@ -54,6 +54,8 @@ const NAMA_BULAN = [
   "Desember",
 ];
 
+import { tanggalHariIniWita } from "@/lib/pengulangan/zona-waktu";
+
 function formatTanggal(tanggal: string): string {
   const [tahun, bulan, hari] = tanggal.split("-").map(Number);
   return `${hari} ${NAMA_BULAN[bulan - 1]} ${tahun}`;
@@ -61,11 +63,13 @@ function formatTanggal(tanggal: string): string {
 
 function hitungUsia(tanggalLahir: string): number {
   const [tahun, bulan, hari] = tanggalLahir.split("-").map(Number);
-  const sekarang = new Date();
-  let usia = sekarang.getFullYear() - tahun;
+  const [tahunSekarang, bulanSekarang, hariSekarang] = tanggalHariIniWita()
+    .split("-")
+    .map(Number);
+  let usia = tahunSekarang - tahun;
   const belumUlangTahun =
-    sekarang.getMonth() + 1 < bulan ||
-    (sekarang.getMonth() + 1 === bulan && sekarang.getDate() < hari);
+    bulanSekarang < bulan ||
+    (bulanSekarang === bulan && hariSekarang < hari);
   if (belumUlangTahun) usia--;
   return usia;
 }
