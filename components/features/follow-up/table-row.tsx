@@ -1,11 +1,20 @@
 "use client";
 
 /**
- * Row untuk menampilkan catatan follow-up di mode tabel
+ * Baris tabel To-Do List (mendukung quick status change bagi pemilik).
  */
 
 import Link from "next/link";
-import { TableCell, TableRow } from "@/components/ui/table";
+import {
+  AlertTriangle,
+  Calendar,
+  Eye,
+  Globe,
+  Lock,
+  MoreHorizontal,
+  Trash2,
+} from "lucide-react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,67 +25,160 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  Lock,
-  Globe,
-  Calendar,
-  Eye,
-  MoreHorizontal,
-  Trash2,
-} from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { TableCell, TableRow } from "@/components/ui/table";
+import {
+  apakahTodoTerlewat,
+  LABEL_PRIORITAS_TODO,
+  LABEL_STATUS_TODO,
+  pecahNamaPic,
+  STATUS_TODO,
+  type StatusTodo,
+  type TodoItemRingkas,
+} from "@/lib/schemas/follow-up";
+import { formatTanggalSingkat } from "@/lib/tanggal";
+import { KELAS_PRIORITAS_TODO, KELAS_STATUS_TODO } from "./card";
 
 interface FollowUpTableRowProps {
-  id: string;
-  judul: string | null;
-  ringkasan: string;
-  visibilitas: string;
-  pemilik_id: string;
-  diperbarui_di: string;
-  namaPemilik?: string;
-  isOwner?: boolean;
+  item: TodoItemRingkas;
+  hariIniWita: string;
+  isOwner: boolean;
+  onUbahStatus?: (statusBaru: StatusTodo) => void;
   onHapus?: () => void;
   onUbahVisibilitas?: () => void;
 }
 
 export function FollowUpTableRow({
-  id,
-  judul,
-  ringkasan,
-  visibilitas,
-  diperbarui_di,
-  namaPemilik,
+  item,
+  hariIniWita,
   isOwner,
+  onUbahStatus,
   onHapus,
   onUbahVisibilitas,
 }: FollowUpTableRowProps) {
-  const isPrivate = visibilitas === "pribadi";
-  const waktu = new Date(diperbarui_di);
-  const waktuFormat = formatDistanceToNow(waktu, { addSuffix: true });
-
-  // Tentukan Judul yang ditampilkan
-  const judulTampil = judul || ringkasan.substring(0, 50) || "Tanpa judul";
+  const isPrivate = item.visibilitas === "pribadi";
+  const terlewat = apakahTodoTerlewat(item.tenggat, item.status, hariIniWita);
+  const judulTampil =
+    item.judul || item.ringkasan.substring(0, 60) || "Tanpa judul";
+  const daftarPic = pecahNamaPic(item.pic_nama);
 
   return (
-    <TableRow>
-      <TableCell className="max-w-[300px]">
+    <TableRow className={terlewat ? "bg-destructive/[0.03]" : undefined}>
+      <TableCell className="max-w-[280px]">
         <Link
-          href={`/follow-up/${id}`}
-          className="font-medium hover:underline line-clamp-2"
+          href={`/follow-up/${item.id}`}
+          className="line-clamp-2 font-medium hover:text-primary hover:underline"
         >
           {judulTampil}
         </Link>
-      </TableCell>
-      <TableCell>
-        {namaPemilik && !isOwner ? (
-          <span className="text-sm">{namaPemilik}</span>
-        ) : (
-          <Badge variant="outline" className="text-xs">
-            {isOwner ? "Saya" : "-"}
-          </Badge>
+        {!isOwner && item.profil?.nama && (
+          <p className="text-[11px] text-muted-foreground">
+            oleh {item.profil.nama}
+          </p>
         )}
       </TableCell>
+
       <TableCell>
-        <Badge variant={isPrivate ? "secondary" : "outline"} className="text-xs gap-1">
+        {isOwner && onUbahStatus ? (
+          <Select
+            value={item.status}
+            onValueChange={(v) => v && onUbahStatus(v as StatusTodo)}
+          >
+            <SelectTrigger className="h-7 w-[145px] text-xs">
+              <SelectValue>
+                {(val: string | null) =>
+                  val
+                    ? (LABEL_STATUS_TODO[val as StatusTodo] ?? val)
+                    : "Status"
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {STATUS_TODO.map((st) => (
+                <SelectItem key={st} value={st}>
+                  {LABEL_STATUS_TODO[st]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <span
+            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${KELAS_STATUS_TODO[item.status] ?? ""}`}
+          >
+            {LABEL_STATUS_TODO[item.status] ?? item.status}
+          </span>
+        )}
+      </TableCell>
+
+      <TableCell>
+        <span
+          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${KELAS_PRIORITAS_TODO[item.prioritas] ?? ""}`}
+        >
+          {LABEL_PRIORITAS_TODO[item.prioritas] ?? item.prioritas}
+        </span>
+      </TableCell>
+
+      <TableCell className="max-w-[220px] text-xs">
+        {daftarPic.length > 0 ? (
+          <div
+            className="flex flex-wrap items-center gap-1"
+            title={daftarPic.join(", ")}
+          >
+            {daftarPic.slice(0, 2).map((nama) => (
+              <Badge
+                key={nama}
+                variant="secondary"
+                className="max-w-[130px] truncate px-1.5 py-0 text-[11px] font-normal"
+              >
+                {nama}
+              </Badge>
+            ))}
+            {daftarPic.length > 2 && (
+              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                +{daftarPic.length - 2}
+              </Badge>
+            )}
+          </div>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
+
+      <TableCell className="text-xs">
+        {item.tenggat ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`inline-flex items-center gap-1 ${
+                terlewat
+                  ? "font-semibold text-destructive"
+                  : "text-muted-foreground"
+              }`}
+            >
+              <Calendar className="size-3" />
+              {formatTanggalSingkat(item.tenggat)}
+            </span>
+            {terlewat && (
+              <Badge variant="destructive" className="gap-0.5 text-[10px]">
+                <AlertTriangle className="size-2.5" />
+                Terlewat
+              </Badge>
+            )}
+          </div>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
+
+      <TableCell>
+        <Badge
+          variant={isPrivate ? "secondary" : "outline"}
+          className="gap-1 text-[11px]"
+        >
           {isPrivate ? (
             <Lock className="size-3" />
           ) : (
@@ -85,23 +187,25 @@ export function FollowUpTableRow({
           {isPrivate ? "Pribadi" : "Publik"}
         </Badge>
       </TableCell>
-      <TableCell className="text-sm text-muted-foreground">
-        <div className="flex items-center gap-1">
-          <Calendar className="size-3" />
-          {waktuFormat}
-        </div>
-      </TableCell>
-      <TableCell>
+
+      <TableCell className="text-right">
         <DropdownMenu>
-          <DropdownMenuTrigger>
-            <Button variant="ghost" size="icon" className="h-8 w-8">
-              <MoreHorizontal className="size-4" />
-            </Button>
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="icon-xs" />}
+          >
+            <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem render={<Link href={`/follow-up/${id}`} className="flex items-center cursor-pointer" />}>
-              <Eye className="size-4 mr-2" />
-              Buka
+            <DropdownMenuItem
+              render={
+                <Link
+                  href={`/follow-up/${item.id}`}
+                  className="flex cursor-pointer items-center"
+                />
+              }
+            >
+              <Eye className="mr-2 size-4" />
+              Buka Dokumen
             </DropdownMenuItem>
 
             {isOwner && (
@@ -110,19 +214,22 @@ export function FollowUpTableRow({
                 <DropdownMenuItem onClick={onUbahVisibilitas}>
                   {isPrivate ? (
                     <>
-                      <Globe className="size-4 mr-2" />
+                      <Globe className="mr-2 size-4" />
                       Jadikan Publik
                     </>
                   ) : (
                     <>
-                      <Lock className="size-4 mr-2" />
+                      <Lock className="mr-2 size-4" />
                       Jadikan Pribadi
                     </>
                   )}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={onHapus} className="text-destructive">
-                  <Trash2 className="size-4 mr-2" />
+                <DropdownMenuItem
+                  onClick={onHapus}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <Trash2 className="mr-2 size-4" />
                   Hapus
                 </DropdownMenuItem>
               </>

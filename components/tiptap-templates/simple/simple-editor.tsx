@@ -5,7 +5,6 @@ import { EditorContent, EditorContext, useEditor } from "@tiptap/react"
 
 // --- Tiptap Core Extensions ---
 import { StarterKit } from "@tiptap/starter-kit"
-import { Image } from "@tiptap/extension-image"
 import { TaskItem, TaskList } from "@tiptap/extension-list"
 import { TextAlign } from "@tiptap/extension-text-align"
 import { Typography } from "@tiptap/extension-typography"
@@ -14,6 +13,7 @@ import { Subscript } from "@tiptap/extension-subscript"
 import { Superscript } from "@tiptap/extension-superscript"
 import { FindAndReplace } from "@tiptap/extension-find-and-replace"
 import { Selection } from "@tiptap/extensions"
+import { toast } from "sonner"
 
 // --- UI Primitives ---
 import { Button } from "@/components/tiptap-ui-primitive/button"
@@ -26,6 +26,7 @@ import {
 
 // --- Tiptap Node ---
 import { ImageUploadNode } from "@/components/tiptap-node/image-upload-node/image-upload-node-extension"
+import { ImageAlignExtension } from "@/components/tiptap-node/image-node/image-align-extension"
 import { HorizontalRule } from "@/components/tiptap-node/horizontal-rule-node/horizontal-rule-node-extension"
 import "@/components/tiptap-node/blockquote-node/blockquote-node.scss"
 import "@/components/tiptap-node/code-block-node/code-block-node.scss"
@@ -37,7 +38,6 @@ import "@/components/tiptap-node/paragraph-node/paragraph-node.scss"
 
 // --- Tiptap UI ---
 import { HeadingDropdownMenu } from "@/components/tiptap-ui/heading-dropdown-menu"
-import { ImageUploadButton } from "@/components/tiptap-ui/image-upload-button"
 import { ListDropdownMenu } from "@/components/tiptap-ui/list-dropdown-menu"
 import { BlockquoteButton } from "@/components/tiptap-ui/blockquote-button"
 import { CodeBlockButton } from "@/components/tiptap-ui/code-block-button"
@@ -63,7 +63,7 @@ import {
 import { ArrowLeftIcon } from "@/components/tiptap-icons/arrow-left-icon"
 import { HighlighterIcon } from "@/components/tiptap-icons/highlighter-icon"
 import { LinkIcon } from "@/components/tiptap-icons/link-icon"
-import { Loader2, Check, AlertCircle } from "lucide-react"
+import { Loader2, Check, AlertCircle, ImagePlus } from "lucide-react"
 
 // --- Hooks ---
 import { useIsBreakpoint } from "@/hooks/use-is-breakpoint"
@@ -71,7 +71,11 @@ import { useWindowSize } from "@/hooks/use-window-size"
 import { useCursorVisibility } from "@/hooks/use-cursor-visibility"
 
 // --- Lib ---
-import { handleImageUpload, MAX_FILE_SIZE } from "@/lib/tiptap-utils"
+import {
+  handleImageUpload,
+  handleImageUrlUpload,
+  MAX_FILE_SIZE,
+} from "@/lib/tiptap-utils"
 
 // --- Styles ---
 import "@/components/tiptap-templates/simple/simple-editor.scss"
@@ -95,6 +99,8 @@ const MainToolbarContent = ({
   onHighlighterClick,
   onLinkClick,
   onSearchAndReplaceClick,
+  onPickImageClick,
+  isUploadingImage,
   isSearchAndReplaceOpen,
   searchAndReplaceButtonRef,
   isMobile,
@@ -102,6 +108,8 @@ const MainToolbarContent = ({
   onHighlighterClick: () => void
   onLinkClick: () => void
   onSearchAndReplaceClick: () => void
+  onPickImageClick: () => void
+  isUploadingImage: boolean
   isSearchAndReplaceOpen: boolean
   searchAndReplaceButtonRef: React.RefObject<HTMLButtonElement | null>
   isMobile: boolean
@@ -162,7 +170,20 @@ const MainToolbarContent = ({
       <ToolbarSeparator />
 
       <ToolbarGroup>
-        <ImageUploadButton text="Add" />
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={onPickImageClick}
+          disabled={isUploadingImage}
+          tooltip="Sisipkan Gambar (atau tempel Ctrl+V)"
+        >
+          {isUploadingImage ? (
+            <Loader2 className="tiptap-button-icon animate-spin" />
+          ) : (
+            <ImagePlus className="tiptap-button-icon" />
+          )}
+          <span className="tiptap-button-text">Gambar</span>
+        </Button>
       </ToolbarGroup>
 
       <Spacer />
@@ -224,20 +245,171 @@ export function SimpleEditor({
   )
   const [isSearchAndReplaceOpen, setIsSearchAndReplaceOpen] = useState(false)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle")
+  const [isUploadingImage, setIsUploadingImage] = useState(false)
   const toolbarRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const searchAndReplaceButtonRef = useRef<HTMLButtonElement>(null)
+  const editorRef = useRef<ReturnType<typeof useEditor>>(null)
 
-  // Autosave refs
+  // Autosave refs (pakai ref agar closure di useEditor tidak pernah basi)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingRef = useRef<{ json: unknown; text: string } | null>(null)
   const isSavingRef = useRef(false)
   const lastSavedRef = useRef<string>("")
+  const initializedContentRef = useRef(false)
+  const onSaveRef = useRef(onSave)
+  const onStatusChangeRef = useRef(onStatusChange)
+
+  useEffect(() => {
+    onSaveRef.current = onSave
+  }, [onSave])
+
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange
+  }, [onStatusChange])
 
   // Helper to update status and notify parent
-  const updateStatus = (status: SaveStatus) => {
+  const updateStatus = useCallback((status: SaveStatus) => {
     setSaveStatus(status)
-    onStatusChange?.(status)
-  }
+    onStatusChangeRef.current?.(status)
+  }, [])
+
+  // Perform the actual save (loop while pendingRef berubah selama proses simpan)
+  const performSave = useCallback(async () => {
+    const saveFn = onSaveRef.current
+    if (!pendingRef.current || isSavingRef.current || !saveFn) return
+
+    isSavingRef.current = true
+    updateStatus("saving")
+
+    try {
+      while (pendingRef.current) {
+        const snapshot = pendingRef.current
+        pendingRef.current = null
+        await saveFn(snapshot.json, snapshot.text)
+        lastSavedRef.current = JSON.stringify(snapshot.json)
+      }
+      updateStatus("saved")
+      setTimeout(() => updateStatus("idle"), 2000)
+    } catch (error) {
+      console.error("Save failed:", error)
+      updateStatus("error")
+    } finally {
+      isSavingRef.current = false
+    }
+  }, [updateStatus])
+
+  const sisipkanNodeGambar = useCallback(
+    (url: string, namaAlt: string) => {
+      const ed = editorRef.current
+      const urlBersih = url.trim()
+      if (!ed || !editable || !urlBersih) return
+
+      const nodeBaru = [
+        {
+          type: "image",
+          attrs: {
+            src: urlBersih,
+            alt: namaAlt,
+            title: namaAlt,
+            align: "center",
+            width: "100%",
+          },
+        },
+        { type: "paragraph" },
+      ]
+
+      const berhasil = ed.chain().focus().insertContent(nodeBaru).run()
+      if (!berhasil) {
+        ed.chain().focus("end").insertContent(nodeBaru).run()
+      }
+
+      // Langsung simpan ke database tanpa menunggu delay panjang
+      pendingRef.current = { json: ed.getJSON(), text: ed.getText() }
+      if (timeoutRef.current) clearTimeout(timeoutRef.current)
+      void performSave()
+    },
+    [editable, performSave]
+  )
+
+  /**
+   * Unggah (kompresi di sisi server) dan sisipkan gambar langsung ke editor.
+   */
+  const sisipkanFileGambar = useCallback(
+    async (files: File[]) => {
+      const ed = editorRef.current
+      if (!ed || !editable || files.length === 0) return
+
+      setIsUploadingImage(true)
+      const daftar = files.slice(0, 3)
+
+      for (const file of daftar) {
+        const toastId = toast.loading("Mengompres & mengunggah gambar...")
+        try {
+          const url = await handleImageUpload(file)
+          const namaAlt =
+            (file.name || "gambar").replace(/\.[^/.]+$/, "") || "gambar"
+
+          sisipkanNodeGambar(url, namaAlt)
+          toast.success("Gambar berhasil ditambahkan!", { id: toastId })
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Gagal mengunggah gambar",
+            { id: toastId }
+          )
+        }
+      }
+
+      setIsUploadingImage(false)
+    },
+    [editable, sisipkanNodeGambar]
+  )
+
+  /**
+   * Menangani paste HTML `<img src="...">` (mis. dari Google Images: data:image/* atau https://...).
+   */
+  const sisipkanGambarDariSumberHtml = useCallback(
+    async (srcHtml: string, altHtml: string) => {
+      if (!editable) return
+      const srcBersih = srcHtml.trim()
+      if (!srcBersih) return
+
+      setIsUploadingImage(true)
+      const toastId = toast.loading("Mengompres & mengunggah gambar...")
+      try {
+        let urlFinal: string
+        if (srcBersih.startsWith("data:image/")) {
+          const resp = await fetch(srcBersih)
+          const blob = await resp.blob()
+          const ext = (blob.type.split("/")[1] || "png").replace(/[^a-z0-9]/gi, "")
+          const file = new File([blob], `tempel-${Date.now()}.${ext}`, {
+            type: blob.type || "image/png",
+          })
+          urlFinal = await handleImageUpload(file)
+        } else {
+          urlFinal = await handleImageUrlUpload(srcBersih)
+        }
+
+        sisipkanNodeGambar(urlFinal, altHtml || "gambar")
+        toast.success("Gambar berhasil ditambahkan!", { id: toastId })
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Gagal mengunggah gambar tempelan",
+          { id: toastId }
+        )
+      } finally {
+        setIsUploadingImage(false)
+      }
+    },
+    [editable, sisipkanNodeGambar]
+  )
+
+  const sisipkanFileGambarRef = useRef(sisipkanFileGambar)
+  const sisipkanGambarHtmlRef = useRef(sisipkanGambarDariSumberHtml)
+  useEffect(() => {
+    sisipkanFileGambarRef.current = sisipkanFileGambar
+    sisipkanGambarHtmlRef.current = sisipkanGambarDariSumberHtml
+  }, [sisipkanFileGambar, sisipkanGambarDariSumberHtml])
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -246,8 +418,58 @@ export function SimpleEditor({
         autocomplete: "off",
         autocorrect: "off",
         autocapitalize: "off",
-        "aria-label": "Main content area, start typing to enter text.",
+        "aria-label": "Area dokumen utama, mulai mengetik atau tempel gambar.",
         class: "simple-editor",
+      },
+      handlePaste: (_view, event) => {
+        if (!editable) return false
+        const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
+          f.type.startsWith("image/")
+        )
+        const items = Array.from(event.clipboardData?.items ?? [])
+        const imageItem = items.find((item) => item.type.startsWith("image/"))
+        const file = files[0] ?? imageItem?.getAsFile() ?? null
+        if (file) {
+          event.preventDefault()
+          void sisipkanFileGambarRef.current([file])
+          return true
+        }
+
+        // Fallback untuk copy-image dari web/Google Images yang hanya menyertakan HTML <img>
+        const html = event.clipboardData?.getData("text/html") ?? ""
+        if (html && /<img\b/i.test(html)) {
+          const doc = new DOMParser().parseFromString(html, "text/html")
+          const img = doc.querySelector("img")
+          const teksLain = (doc.body.textContent ?? "").trim()
+          if (img && teksLain.length === 0) {
+            const srcHtml = (img.getAttribute("src") ?? "").trim()
+            const altHtml = (img.getAttribute("alt") ?? "").trim()
+            event.preventDefault()
+            if (
+              srcHtml.startsWith("data:image/") ||
+              srcHtml.startsWith("https://") ||
+              srcHtml.startsWith("http://")
+            ) {
+              void sisipkanGambarHtmlRef.current(srcHtml, altHtml)
+            } else {
+              toast.error("Sumber gambar tempelan kosong atau tidak didukung.")
+            }
+            return true
+          }
+        }
+
+        return false
+      },
+      handleDrop: (_view, event, _slice, moved) => {
+        if (!editable || moved) return false
+        const files = Array.from(event.dataTransfer?.files ?? []).filter((f) =>
+          f.type.startsWith("image/")
+        )
+        if (files.length === 0) return false
+
+        event.preventDefault()
+        void sisipkanFileGambarRef.current(files)
+        return true
       },
     },
     extensions: [
@@ -263,7 +485,7 @@ export function SimpleEditor({
       TaskList,
       TaskItem.configure({ nested: true }),
       Highlight.configure({ multicolor: true }),
-      Image,
+      ImageAlignExtension,
       Typography,
       Superscript,
       Subscript,
@@ -277,13 +499,13 @@ export function SimpleEditor({
         maxSize: MAX_FILE_SIZE,
         limit: 3,
         upload: handleImageUpload,
-        onError: (error) => console.error("Upload failed:", error),
+        onError: (error) => toast.error(error.message || "Gagal mengunggah gambar"),
       }),
     ],
     content: content || { type: "doc", content: [] },
     editable,
     onUpdate: ({ editor }) => {
-      if (!editable || !onSave) return
+      if (!editable || !onSaveRef.current) return
 
       const json = editor.getJSON()
       const text = editor.getText()
@@ -300,65 +522,30 @@ export function SimpleEditor({
         clearTimeout(timeoutRef.current)
       }
 
-      setSaveStatus("idle")
-      updateStatus("idle")
+      updateStatus("saving")
 
       // Set timeout for debounce
-      timeoutRef.current = setTimeout(async () => {
-        await performSave()
+      timeoutRef.current = setTimeout(() => {
+        void performSave()
       }, saveDelay)
     },
   })
 
-  // Perform the actual save
-  const performSave = useCallback(async () => {
-    if (!pendingRef.current || isSavingRef.current || !onSave) return
-
-    isSavingRef.current = true
-    updateStatus("saving")
-
-    const { json, text } = pendingRef.current
-
-    try {
-      await onSave(json, text)
-      lastSavedRef.current = JSON.stringify(json)
-      updateStatus("saved")
-
-      // Reset to idle after 2 seconds
-      setTimeout(() => updateStatus("idle"), 2000)
-    } catch (error) {
-      console.error("Save failed:", error)
-      updateStatus("error")
-
-      // Retry after 3 seconds
-      setTimeout(async () => {
-        if (pendingRef.current) {
-          updateStatus("saving")
-          try {
-            await onSave(pendingRef.current.json, pendingRef.current.text)
-            lastSavedRef.current = JSON.stringify(pendingRef.current.json)
-            updateStatus("saved")
-            setTimeout(() => updateStatus("idle"), 2000)
-          } catch {
-            updateStatus("error")
-          }
-        }
-      }, 3000)
-    } finally {
-      isSavingRef.current = false
-    }
-  }, [onSave, saveDelay])
-
   const rect = useCursorVisibility({
     editor,
-    overlayHeight: toolbarRef.current?.getBoundingClientRect().height ?? 0,
+    overlayHeight: 46,
   })
 
-  // Cleanup on unmount
+  // Flush pending changes on unmount (agar gambar/teks yang baru diunggah tidak hilang saat klik Kembali)
   useEffect(() => {
     return () => {
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current)
+      }
+      if (pendingRef.current && onSaveRef.current) {
+        const { json, text } = pendingRef.current
+        pendingRef.current = null
+        void onSaveRef.current(json, text)
       }
     }
   }, [])
@@ -395,11 +582,7 @@ export function SimpleEditor({
     }
   }, [editable])
 
-  useEffect(() => {
-    if (!isMobile && mobileView !== "main") {
-      setMobileView("main")
-    }
-  }, [isMobile, mobileView])
+  const effectiveMobileView = isMobile ? mobileView : "main"
 
   const openSearchAndReplace = useCallback(() => {
     setMobileView("main")
@@ -420,6 +603,11 @@ export function SimpleEditor({
     openSearchAndReplace()
   }, [closeSearchAndReplace, isSearchAndReplaceOpen, openSearchAndReplace])
 
+  // Simpan referensi editor terbaru agar callback async (paste/drop/upload) selalu aman
+  useEffect(() => {
+    editorRef.current = editor
+  }, [editor])
+
   // Update editable state
   useEffect(() => {
     if (editor) {
@@ -427,9 +615,10 @@ export function SimpleEditor({
     }
   }, [editor, editable])
 
-  // Update content (without triggering onChange)
+  // Inisialisasi konten awal satu kali (tidak menimpa perubahan saat pengguna sedang mengedit)
   useEffect(() => {
-    if (editor && content) {
+    if (editor && content && !initializedContentRef.current) {
+      initializedContentRef.current = true
       editor.commands.setContent(content)
       lastSavedRef.current = JSON.stringify(content)
     }
@@ -438,32 +627,38 @@ export function SimpleEditor({
   return (
     <div className="simple-editor-wrapper">
       <EditorContext.Provider value={{ editor }}>
-        <Toolbar
-          ref={toolbarRef}
-          style={{
-            ...(isMobile
-              ? {
-                  bottom: `calc(100% - ${height - rect.y}px)`,
-                }
-              : {}),
-          }}
-        >
-          {mobileView === "main" ? (
-            <MainToolbarContent
-              onHighlighterClick={() => setMobileView("highlighter")}
-              onLinkClick={() => setMobileView("link")}
-              onSearchAndReplaceClick={toggleSearchAndReplace}
-              isSearchAndReplaceOpen={isSearchAndReplaceOpen}
-              searchAndReplaceButtonRef={searchAndReplaceButtonRef}
-              isMobile={isMobile}
-            />
-          ) : (
-            <MobileToolbarContent
-              type={mobileView === "highlighter" ? "highlighter" : "link"}
-              onBack={() => setMobileView("main")}
-            />
-          )}
-        </Toolbar>
+        {editable && (
+          <div className="simple-editor-toolbar-sticky">
+            <Toolbar
+              ref={toolbarRef}
+              style={{
+                ...(isMobile
+                  ? {
+                      bottom: `calc(100% - ${height - rect.y}px)`,
+                    }
+                  : {}),
+              }}
+            >
+              {effectiveMobileView === "main" ? (
+                <MainToolbarContent
+                  onHighlighterClick={() => setMobileView("highlighter")}
+                  onLinkClick={() => setMobileView("link")}
+                  onSearchAndReplaceClick={toggleSearchAndReplace}
+                  onPickImageClick={() => fileInputRef.current?.click()}
+                  isUploadingImage={isUploadingImage}
+                  isSearchAndReplaceOpen={isSearchAndReplaceOpen}
+                  searchAndReplaceButtonRef={searchAndReplaceButtonRef}
+                  isMobile={isMobile}
+                />
+              ) : (
+                <MobileToolbarContent
+                  type={effectiveMobileView}
+                  onBack={() => setMobileView("main")}
+                />
+              )}
+            </Toolbar>
+          </div>
+        )}
 
         <SearchAndReplace
           className="simple-editor-search-and-replace"
@@ -473,17 +668,35 @@ export function SimpleEditor({
           scrollIntoViewOptions={SEARCH_AND_REPLACE_SCROLL_OPTIONS}
         />
 
-        <EditorContent
-          editor={editor}
-          role="presentation"
-          className="simple-editor-content"
+        <div className="simple-editor-canvas">
+          <EditorContent
+            editor={editor}
+            role="presentation"
+            className="simple-editor-content"
+          />
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const list = Array.from(e.target.files ?? [])
+            e.target.value = ""
+            if (list.length > 0) {
+              void sisipkanFileGambar(list)
+            }
+          }}
         />
 
         {/* Save status bar */}
         {editable && (
-          <div className="flex items-center justify-between px-3 py-1.5 border-t bg-muted/30 text-xs text-muted-foreground">
+          <div className="flex items-center justify-between border-t bg-card/80 px-4 py-2 text-xs text-muted-foreground rounded-b-xl">
             <span>
-              {editor?.storage?.characterCount?.characters?.() ?? 0} karakter
+              {(editor?.getText() ?? "").trim().length} karakter • Klik kanan
+              pada gambar untuk sejajarkan, crop, atau ganti
             </span>
             <span className="flex items-center gap-1">
               {saveStatus === "saving" && (

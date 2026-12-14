@@ -276,6 +276,14 @@ export function FormulirPekerjaan({
     interval: 1,
   });
 
+  // Opsi integrasi ke Kalender Kegiatan
+  const [masukkanKalender, setMasukkanKalender] = useState(false);
+  const [kalJamMulai, setKalJamMulai] = useState("09:00");
+  const [kalJamSelesai, setKalJamSelesai] = useState("10:00");
+  const [kalJenis, setKalJenis] = useState<"offline" | "online">("offline");
+  const [kalLokasi, setKalLokasi] = useState("Kantor Yayasan Hasnur Centre");
+  const [kalLinkOnline, setKalLinkOnline] = useState("");
+
   const errorRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -380,18 +388,43 @@ export function FormulirPekerjaan({
       if (!lengkap) return;
     }
 
+    if (masukkanKalender) {
+      if (kalJamMulai >= kalJamSelesai) {
+        setError("Jam selesai Kalender Kegiatan harus setelah jam mulai.");
+        return;
+      }
+      if (kalJenis === "offline" && !kalLokasi.trim()) {
+        setError("Lokasi wajib diisi untuk kegiatan offline di Kalender Kegiatan.");
+        return;
+      }
+    }
+
     setIsLoading(true);
     try {
-      const respons = await buatPekerjaan(
-        bangunPayload({
-          data,
-          jenis: jenisEfektif,
-          tahap,
-          kategoriIds: selectedKategori,
-          kolaboratorIds: selectedKolaborator,
-          aturanBerulang,
-        })
-      );
+      const payloadDasar = bangunPayload({
+        data,
+        jenis: jenisEfektif,
+        tahap,
+        kategoriIds: selectedKategori,
+        kolaboratorIds: selectedKolaborator,
+        aturanBerulang,
+      });
+
+      const respons = await buatPekerjaan({
+        ...payloadDasar,
+        ...(masukkanKalender
+          ? {
+              kalenderKegiatan: {
+                jam_mulai: kalJamMulai,
+                jam_selesai: kalJamSelesai,
+                jenis: kalJenis,
+                lokasi: kalJenis === "offline" ? kalLokasi.trim() : null,
+                link_online:
+                  kalJenis === "online" ? kalLinkOnline.trim() || null : null,
+              },
+            }
+          : {}),
+      });
 
       if (!respons.berhasil) {
         setError(respons.galat);
@@ -748,6 +781,106 @@ export function FormulirPekerjaan({
               value={aturanBerulang}
               onChange={setAturanBerulang}
             />
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Section Integrasi Kalender Kegiatan */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Kalender Kegiatan</CardTitle>
+          <CardDescription>
+            Opsional: tampilkan pekerjaan ini otomatis sebagai jadwal di
+            Kalender Kegiatan HC
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Field>
+            <div className="flex items-center justify-between">
+              <FieldLabel>Masukkan ke Kalender Kegiatan</FieldLabel>
+              <Switch
+                checked={masukkanKalender}
+                onCheckedChange={setMasukkanKalender}
+              />
+            </div>
+          </Field>
+
+          {masukkanKalender && (
+            <div className="space-y-4 rounded-lg border bg-muted/20 p-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Field>
+                  <FieldLabel htmlFor="kal-jam-mulai">Jam Mulai *</FieldLabel>
+                  <Input
+                    id="kal-jam-mulai"
+                    type="time"
+                    value={kalJamMulai}
+                    onChange={(e) => setKalJamMulai(e.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="kal-jam-selesai">Jam Selesai *</FieldLabel>
+                  <Input
+                    id="kal-jam-selesai"
+                    type="time"
+                    value={kalJamSelesai}
+                    onChange={(e) => setKalJamSelesai(e.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel>Jenis Kegiatan</FieldLabel>
+                  <Select
+                    value={kalJenis}
+                    onValueChange={(v) =>
+                      v && setKalJenis(v as "offline" | "online")
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {(val: string | null) =>
+                          val === "online" ? "Online" : "Offline"
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="offline">Offline</SelectItem>
+                      <SelectItem value="online">Online</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
+
+              {kalJenis === "offline" ? (
+                <Field>
+                  <FieldLabel htmlFor="kal-lokasi">Lokasi Kegiatan *</FieldLabel>
+                  <Input
+                    id="kal-lokasi"
+                    value={kalLokasi}
+                    onChange={(e) => setKalLokasi(e.target.value)}
+                    placeholder="Contoh: Ruang Rapat Lt. 2 / Kantor YHC"
+                  />
+                </Field>
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor="kal-link">
+                    Tautan Meeting (Opsional)
+                  </FieldLabel>
+                  <Input
+                    id="kal-link"
+                    type="url"
+                    value={kalLinkOnline}
+                    onChange={(e) => setKalLinkOnline(e.target.value)}
+                    placeholder="https://zoom.us/j/... atau https://meet.google.com/..."
+                  />
+                </Field>
+              )}
+
+              {ulang && (
+                <p className="text-xs text-muted-foreground">
+                  Aturan pengulangan pekerjaan di atas otomatis akan disalin ke
+                  Kalender Kegiatan.
+                </p>
+              )}
+            </div>
           )}
         </CardContent>
       </Card>

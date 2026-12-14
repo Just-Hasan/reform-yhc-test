@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Calendar,
+  CalendarPlus,
   ExternalLink,
+  Loader2,
   Lock,
   Pencil,
   Repeat,
@@ -12,6 +14,24 @@ import {
   User,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Sheet,
   SheetContent,
@@ -25,7 +45,10 @@ import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TahapList } from "./tahap-list";
-import { ambilDetailPekerjaanAction } from "@/lib/actions/pekerjaan";
+import {
+  ambilDetailPekerjaanAction,
+  masukkanPekerjaanKeKalender,
+} from "@/lib/actions/pekerjaan";
 import { formatTanggalSingkat } from "@/lib/tanggal";
 
 const LABEL_JENIS: Record<string, string> = {
@@ -76,6 +99,48 @@ export function SheetDetailPekerjaan({
   const [galat, setGalat] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailData | null>(null);
 
+  // Dialog masukkan ke Kalender Kegiatan
+  const [kalenderDialogOpen, setKalenderDialogOpen] = useState(false);
+  const [kalTanggal, setKalTanggal] = useState("");
+  const [kalJamMulai, setKalJamMulai] = useState("09:00");
+  const [kalJamSelesai, setKalJamSelesai] = useState("10:00");
+  const [kalJenis, setKalJenis] = useState<"offline" | "online">("offline");
+  const [kalLokasi, setKalLokasi] = useState("Kantor Yayasan Hasnur Centre");
+  const [kalLink, setKalLink] = useState("");
+  const [sedangKirimKalender, setSedangKirimKalender] = useState(false);
+
+  const bukaDialogKalender = () => {
+    if (!detail) return;
+    setKalTanggal(detail.tanggal);
+    setKalJamMulai("09:00");
+    setKalJamSelesai("10:00");
+    setKalJenis("offline");
+    setKalLokasi("Kantor Yayasan Hasnur Centre");
+    setKalLink("");
+    setKalenderDialogOpen(true);
+  };
+
+  const handleMasukkanKalender = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setSedangKirimKalender(true);
+    const res = await masukkanPekerjaanKeKalender(detail.id, {
+      tanggal: kalTanggal || detail.tanggal,
+      jam_mulai: kalJamMulai,
+      jam_selesai: kalJamSelesai,
+      jenis: kalJenis,
+      lokasi: kalJenis === "offline" ? kalLokasi : null,
+      link_online: kalJenis === "online" ? kalLink || null : null,
+    });
+    setSedangKirimKalender(false);
+    if (!res.berhasil) {
+      toast.error(res.galat);
+      return;
+    }
+    toast.success(res.pesan ?? "Pekerjaan dimasukkan ke Kalender Kegiatan!");
+    setKalenderDialogOpen(false);
+  };
+
   const muatDetail = useCallback(async (id: number) => {
     setMemuat(true);
     setGalat(null);
@@ -104,6 +169,7 @@ export function SheetDetailPekerjaan({
     : null;
 
   return (
+    <>
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
@@ -174,6 +240,15 @@ export function SheetDetailPekerjaan({
                     Edit Pekerjaan
                   </Button>
                 )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={bukaDialogKalender}
+                >
+                  <CalendarPlus className="mr-1.5 size-3.5" />
+                  Masukkan ke Kalender
+                </Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -349,5 +424,124 @@ export function SheetDetailPekerjaan({
         </div>
       </SheetContent>
     </Sheet>
+
+    <Dialog open={kalenderDialogOpen} onOpenChange={setKalenderDialogOpen}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Masukkan ke Kalender Kegiatan</DialogTitle>
+          <DialogDescription>
+            Jadwalkan pekerjaan <strong>{detail?.nama}</strong> agar tampil di
+            Kalender Kegiatan HC.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleMasukkanKalender} className="space-y-3.5">
+          <div className="space-y-1">
+            <Label htmlFor="sd-kal-tgl">Tanggal</Label>
+            <Input
+              id="sd-kal-tgl"
+              type="date"
+              value={kalTanggal}
+              onChange={(e) => setKalTanggal(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="sd-kal-mulai">Jam Mulai</Label>
+              <Input
+                id="sd-kal-mulai"
+                type="time"
+                value={kalJamMulai}
+                onChange={(e) => setKalJamMulai(e.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sd-kal-selesai">Jam Selesai</Label>
+              <Input
+                id="sd-kal-selesai"
+                type="time"
+                value={kalJamSelesai}
+                onChange={(e) => setKalJamSelesai(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <Label>Jenis Kegiatan</Label>
+            <Select
+              value={kalJenis}
+              onValueChange={(v) =>
+                v && setKalJenis(v as "offline" | "online")
+              }
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue>
+                  {(val: string | null) =>
+                    val === "online" ? "Online" : "Offline"
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="offline">Offline</SelectItem>
+                <SelectItem value="online">Online</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {kalJenis === "offline" ? (
+            <div className="space-y-1">
+              <Label htmlFor="sd-kal-lok">Lokasi *</Label>
+              <Input
+                id="sd-kal-lok"
+                value={kalLokasi}
+                onChange={(e) => setKalLokasi(e.target.value)}
+                placeholder="Contoh: Ruang Rapat / Kantor YHC"
+                required
+              />
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <Label htmlFor="sd-kal-link">Tautan Meeting (Opsional)</Label>
+              <Input
+                id="sd-kal-link"
+                type="url"
+                value={kalLink}
+                onChange={(e) => setKalLink(e.target.value)}
+                placeholder="https://zoom.us/j/..."
+              />
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setKalenderDialogOpen(false)}
+              disabled={sedangKirimKalender}
+            >
+              Batal
+            </Button>
+            <Button type="submit" disabled={sedangKirimKalender}>
+              {sedangKirimKalender ? (
+                <>
+                  <Loader2 className="mr-1.5 size-4 animate-spin" />
+                  Menyimpan...
+                </>
+              ) : (
+                <>
+                  <CalendarPlus className="mr-1.5 size-4" />
+                  Masukkan ke Kalender
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }

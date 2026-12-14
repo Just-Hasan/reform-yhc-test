@@ -14,7 +14,7 @@ import {
   type NodeWithPos,
 } from "@tiptap/react"
 
-export const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
+export const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10MB (dikompresi di sisi server)
 
 export const MAC_SYMBOLS: Record<string, string> = {
   mod: "⌘",
@@ -364,39 +364,77 @@ export function selectionWithinConvertibleTypes(
 }
 
 /**
- * Handles image upload with progress tracking and abort capability
- * @param file The file to upload
- * @param onProgress Optional callback for tracking upload progress
- * @param abortSignal Optional AbortSignal for cancelling the upload
- * @returns Promise resolving to the URL of the uploaded image
+ * Mengunggah gambar langsung ke endpoint server `/api/follow-up/gambar`.
+ * Kompresi, resize, dan konversi WebP dilakukan sepenuhnya di sisi server (`sharp`).
  */
 export const handleImageUpload = async (
   file: File,
   onProgress?: (event: { progress: number }) => void,
   abortSignal?: AbortSignal
 ): Promise<string> => {
-  // Validate file
   if (!file) {
-    throw new Error("No file provided")
+    throw new Error("File gambar tidak ditemukan")
   }
 
   if (file.size > MAX_FILE_SIZE) {
     throw new Error(
-      `File size exceeds maximum allowed (${MAX_FILE_SIZE / (1024 * 1024)}MB)`
+      `Ukuran file gambar terlalu besar (maksimal ${MAX_FILE_SIZE / (1024 * 1024)}MB)`
     )
   }
 
-  // For demo/testing: Simulate upload progress. In production, replace the following code
-  // with your own upload implementation.
-  for (let progress = 0; progress <= 100; progress += 10) {
-    if (abortSignal?.aborted) {
-      throw new Error("Upload cancelled")
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    onProgress?.({ progress })
+  onProgress?.({ progress: 25 })
+
+  const formData = new FormData()
+  formData.append("file", file)
+
+  const response = await fetch("/api/follow-up/gambar", {
+    method: "POST",
+    body: formData,
+    signal: abortSignal,
+  })
+
+  onProgress?.({ progress: 85 })
+
+  const hasil = (await response.json().catch(() => null)) as {
+    url?: string
+    galat?: string
+  } | null
+
+  const urlBersih = typeof hasil?.url === "string" ? hasil.url.trim() : ""
+  if (!response.ok || !urlBersih) {
+    throw new Error(hasil?.galat ?? "Gagal mengunggah gambar ke server")
   }
 
-  return "/images/tiptap-ui-placeholder-image.jpg"
+  onProgress?.({ progress: 100 })
+  return urlBersih
+}
+
+/**
+ * Mengunduh gambar eksternal (mis. hasil copy-paste dari Google Images) lewat server,
+ * mengompresnya dengan `sharp`, dan menyimpannya permanen ke bucket `gambar-todo`.
+ */
+export const handleImageUrlUpload = async (
+  imageUrl: string,
+  abortSignal?: AbortSignal
+): Promise<string> => {
+  const response = await fetch("/api/follow-up/gambar", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ imageUrl }),
+    signal: abortSignal,
+  })
+
+  const hasil = (await response.json().catch(() => null)) as {
+    url?: string
+    galat?: string
+  } | null
+
+  const urlBersih = typeof hasil?.url === "string" ? hasil.url.trim() : ""
+  if (!response.ok || !urlBersih) {
+    throw new Error(hasil?.galat ?? "Gagal mengambil gambar dari tautan tersebut")
+  }
+
+  return urlBersih
 }
 
 type ProtocolOptions = {

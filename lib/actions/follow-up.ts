@@ -1,8 +1,8 @@
 "use server";
 
 /**
- * Server Actions untuk fitur Follow Up
- * Brain dump / catatan dengan editor rich text
+ * Server Actions untuk fitur To-Do List (sebelumnya Follow Up).
+ * Menggunakan `ambilUserIdTerverifikasi()` (JWKS lokal) agar responsif tanpa round-trip Auth.
  */
 
 import { revalidatePath } from "next/cache";
@@ -10,278 +10,299 @@ import { z } from "zod";
 import { ambilUserIdTerverifikasi, createClient } from "@/lib/supabase/server";
 import {
   uuidSchema,
+  skemaMetadataTodo,
   skemaSimpanFollowUp,
   skemaUbahVisibilitas,
-  skemaFilterFollowUp,
+  type PrioritasTodo,
+  type StatusTodo,
+  type TodoItemDetail,
+  type TodoItemRingkas,
 } from "@/lib/schemas/follow-up";
-import { redirect } from "next/navigation";
 
-/**
- * Tipe hasil operasi
- */
 export type HasilOperasi<T = unknown> =
   | { berhasil: true; data?: T; pesan?: string }
   | { berhasil: false; galat: string };
 
-/**
- * Pesan galat generik untuk keamanan
- * Tidak membedakan "tidak ada" dengan "tidak punya akses"
- */
 const GALAT_GENERIK = "Terjadi kesalahan. Silakan coba lagi.";
-
-/**
- * Max size JSON (~200KB)
- */
 const MAX_JSON_SIZE = 200 * 1024;
 
-/**
- * Buat catatan baru (pribadi default)
- */
-export async function buatCatatan(): Promise<HasilOperasi<{ id: string }>> {
-  const supabase = await createClient();
-
-  // Verifikasi sesi
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { berhasil: false, galat: GALAT_GENERIK };
+function parseProfil(raw: unknown): { nama: string } | undefined {
+  if (!raw) return undefined;
+  const obj = Array.isArray(raw) ? raw[0] : raw;
+  if (obj && typeof obj === "object" && "nama" in obj) {
+    return { nama: String((obj as { nama: unknown }).nama ?? "") };
   }
+  return undefined;
+}
 
-  // Insert catatan baru
-  const { data, error } = await supabase
-    .from("follow_up")
-    .insert({
-      pemilik_id: user.id,
-      judul: null,
-      isi_json: { type: "doc", content: [] },
-      isi_teks: "",
-      ringkasan: "",
-      visibilitas: "pribadi",
-    })
-    .select("id")
-    .single();
-
-  if (error || !data) {
-    return { berhasil: false, galat: GALAT_GENERIK };
+function parsePicIds(row: Record<string, unknown>): string[] {
+  if (Array.isArray(row.pic_ids)) {
+    return row.pic_ids.filter((x): x is string => typeof x === "string" && x.length > 0);
   }
-
-  // Redirect ke halaman edit
-  redirect(`/follow-up/${data.id}`);
+  if (typeof row.pic_id === "string" && row.pic_id.length > 0) {
+    return [row.pic_id];
+  }
+  return [];
 }
 
 /**
- * Ambil satu catatan
+ * Buat To-Do baru secara cepat (mengembalikan ID tanpa server redirect agar transisi klien instan).
  */
-export async function ambilCatatan(
-  id: string
-): Promise<HasilOperasi<{
-  id: string;
-  judul: string | null;
-  isi_json: unknown;
-  visibilitas: string;
-  pemilik_id: string;
-  dibuat_di: string;
-  diperbarui_di: string;
-  profil?: { nama: string };
-}>> {
-  // Validasi UUID
-  const hasilUuid = uuidSchema.safeParse(id);
-  if (!hasilUuid.success) {
-    return { berhasil: false, galat: GALAT_GENERIK };
-  }
-
-  const supabase = await createClient();
-
-  // Verifikasi sesi (ter-cache per request)
+export async function buatCatatan(opsi?: {
+  judul?: string;
+  status?: StatusTodo;
+  prioritas?: PrioritasTodo;
+  picId?: string | null;
+  picNama?: string | null;
+  tenggat?: string | null;
+}): Promise<HasilOperasi<{ id: string }>> {
   const userId = await ambilUserIdTerverifikasi();
   if (!userId) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Query catatan dengan join profil
-  const { data, error } = await supabase
-    .from("follow_up")
-    .select(`
-      id,
-      judul,
-      isi_json,
-      visibilitas,
-      pemilik_id,
-      dibuat_di,
-      diperbarui_di,
-      profil:pemilik_id(nama)
-    `)
-    .eq("id", id)
+  const supabase = await createClient();
+
+  const payloadLengkap: Record<string, unknown> = {
+    pemilik_id: userId,
+    judul: opsi?.judul?.trim() || null,
+    isi_json: { type: "doc", content: [] },
+    isi_teks: "",
+    ringkasan: "",
+    visibilitas: "pribadi",
+    status: opsi?.status ?? "belum_mulai",
+    prioritas: opsi?.prioritas ?? "perlu_follow_up",
+    pic_id: opsi?.picId ?? null,
+    pic_nama: opsi?.picNama?.trim() || null,
+    tenggat: opsi?.tenggat || null,
+  };
+
+  let { data, error } = await (supabase.from("follow_up") as unknown as {
+    insert: (v: Record<string, unknown>) => {
+      select: (c: string) => {
+        single: () => Promise<{
+          data: { id: string } | null;
+          error: { code?: string; message?: string } | null;
+        }>;
+      };
+    };
+  })
+    .insert(payloadLengkap)
+    .select("id")
     .single();
 
-  // RLS akan menangani keamanan - jika tidak ada data, berarti tidak punya akses
+  // Fallback jika migrasi kolom baru belum di-push
+  if (error?.code === "42703") {
+    const fallback = await supabase
+      .from("follow_up")
+      .insert({
+        pemilik_id: userId,
+        judul: opsi?.judul?.trim() || null,
+        isi_json: { type: "doc", content: [] },
+        isi_teks: "",
+        ringkasan: "",
+        visibilitas: "pribadi",
+      })
+      .select("id")
+      .single();
+    data = fallback.data;
+    error = fallback.error;
+  }
+
   if (error || !data) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Handle profil (mungkin array dari Supabase)
-  const profilData = Array.isArray(data.profil) ? data.profil[0] : data.profil;
+  revalidatePath("/follow-up");
+  return { berhasil: true, data: { id: data.id } };
+}
+
+/**
+ * Ambil satu To-Do lengkap untuk halaman editor.
+ */
+export async function ambilCatatan(
+  id: string
+): Promise<HasilOperasi<TodoItemDetail>> {
+  if (!uuidSchema.safeParse(id).success) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const supabase = await createClient();
+
+  const resLengkap = await supabase
+    .from("follow_up")
+    .select(
+      `
+      id, judul, isi_json, ringkasan, visibilitas, pemilik_id,
+      status, prioritas, pic_id, pic_ids, pic_nama, tenggat,
+      dibuat_di, diperbarui_di,
+      profil:pemilik_id(nama)
+    `
+    )
+    .eq("id", id)
+    .single();
+
+  let row: Record<string, unknown> | null = resLengkap.data as Record<
+    string,
+    unknown
+  > | null;
+  let err = resLengkap.error;
+
+  if (err?.code === "42703") {
+    const fallbackMid = await supabase
+      .from("follow_up")
+      .select(
+        `
+        id, judul, isi_json, ringkasan, visibilitas, pemilik_id,
+        status, prioritas, pic_id, pic_nama, tenggat,
+        dibuat_di, diperbarui_di,
+        profil:pemilik_id(nama)
+      `
+      )
+      .eq("id", id)
+      .single();
+    row = fallbackMid.data as Record<string, unknown> | null;
+    err = fallbackMid.error;
+  }
+
+  if (err?.code === "42703") {
+    const fallback = await supabase
+      .from("follow_up")
+      .select(
+        `
+        id, judul, isi_json, ringkasan, visibilitas, pemilik_id,
+        dibuat_di, diperbarui_di,
+        profil:pemilik_id(nama)
+      `
+      )
+      .eq("id", id)
+      .single();
+    row = fallback.data as Record<string, unknown> | null;
+    err = fallback.error;
+  }
+
+  if (err || !row) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
 
   return {
     berhasil: true,
     data: {
-      id: data.id,
-      judul: data.judul,
-      isi_json: data.isi_json,
-      visibilitas: data.visibilitas,
-      pemilik_id: data.pemilik_id,
-      dibuat_di: data.dibuat_di,
-      diperbarui_di: data.diperbarui_di,
-      profil: profilData,
+      id: String(row.id),
+      judul: (row.judul as string | null) ?? null,
+      isi_json: row.isi_json,
+      ringkasan: String(row.ringkasan ?? ""),
+      visibilitas: row.visibilitas === "publik" ? "publik" : "pribadi",
+      pemilik_id: String(row.pemilik_id),
+      status: (row.status as StatusTodo) ?? "belum_mulai",
+      prioritas: (row.prioritas as PrioritasTodo) ?? "perlu_follow_up",
+      pic_id: (row.pic_id as string | null) ?? null,
+      pic_ids: parsePicIds(row),
+      pic_nama: (row.pic_nama as string | null) ?? null,
+      tenggat: (row.tenggat as string | null) ?? null,
+      dibuat_di: String(row.dibuat_di),
+      diperbarui_di: String(row.diperbarui_di),
+      profil: parseProfil(row.profil),
     },
   };
 }
 
 /**
- * Ambil daftar catatan (paginated, filtered)
+ * Ambil seluruh To-Do yang dapat diakses pengguna (punya sendiri + publik) dalam 1 query cepat
+ * agar perpindahan tab Punya Saya / Publik / Semua dan seluruh filter berlangsung 0ms di klien.
  */
-export async function ambilDaftarCatatan(params?: {
-  filter?: "punya_saya" | "publik" | "semua";
-  pencarian?: string;
-  halaman?: number;
-  ukuran?: number;
-}): Promise<{
-  catatan: Array<{
-    id: string;
-    judul: string | null;
-    ringkasan: string;
-    visibilitas: string;
-    pemilik_id: string;
-    diperbarui_di: string;
-    profil?: { nama: string };
-  }>;
-  total: number;
-  halaman: number;
-  ukuran: number;
-  totalHalaman: number;
-}> {
-  const hasilValidasi = skemaFilterFollowUp.safeParse(params ?? {});
-  if (!hasilValidasi.success) {
-    return {
-      catatan: [],
-      total: 0,
-      halaman: 1,
-      ukuran: 24,
-      totalHalaman: 0,
-    };
-  }
-
-  const { filter, pencarian, halaman, ukuran } = hasilValidasi.data;
+export async function ambilSemuaCatatanAkses(): Promise<TodoItemRingkas[]> {
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) return [];
 
   const supabase = await createClient();
 
-  // Verifikasi sesi (ter-cache per request)
-  const userId = await ambilUserIdTerverifikasi();
-  if (!userId) {
-    return {
-      catatan: [],
-      total: 0,
-      halaman: 1,
-      ukuran: 24,
-      totalHalaman: 0,
-    };
-  }
-
-  // Build query
-  let query = supabase
+  const resLengkap = await supabase
     .from("follow_up")
     .select(
       `
-      id,
-      judul,
-      ringkasan,
-      visibilitas,
-      pemilik_id,
+      id, judul, ringkasan, visibilitas, pemilik_id,
+      status, prioritas, pic_id, pic_ids, pic_nama, tenggat,
       diperbarui_di,
       profil:pemilik_id(nama)
-    `,
-      { count: "exact" }
-    );
+    `
+    )
+    .order("diperbarui_di", { ascending: false })
+    .limit(200);
 
-  // Filter berdasarkan parameter
-  switch (filter) {
-    case "punya_saya":
-      query = query.eq("pemilik_id", userId);
-      break;
-    case "publik":
-      query = query.eq("visibilitas", "publik").neq("pemilik_id", userId);
-      break;
-    case "semua":
-    default:
-      // Semua yang bisa dilihat: punya sendiri + publik
-      query = query.or(`pemilik_id.eq.${userId},visibilitas.eq.publik`);
-      break;
+  let rows: Array<Record<string, unknown>> | null = resLengkap.data as Array<
+    Record<string, unknown>
+  > | null;
+  let err = resLengkap.error;
+
+  if (err?.code === "42703") {
+    const fallbackMid = await supabase
+      .from("follow_up")
+      .select(
+        `
+        id, judul, ringkasan, visibilitas, pemilik_id,
+        status, prioritas, pic_id, pic_nama, tenggat,
+        diperbarui_di,
+        profil:pemilik_id(nama)
+      `
+      )
+      .order("diperbarui_di", { ascending: false })
+      .limit(200);
+    rows = fallbackMid.data as Array<Record<string, unknown>> | null;
+    err = fallbackMid.error;
   }
 
-  // Pencarian
-  if (pencarian) {
-    query = query.or(
-      `judul.ilike.%${pencarian}%,isi_teks.ilike.%${pencarian}%`
-    );
+  if (err?.code === "42703") {
+    const fallback = await supabase
+      .from("follow_up")
+      .select(
+        `
+        id, judul, ringkasan, visibilitas, pemilik_id,
+        diperbarui_di,
+        profil:pemilik_id(nama)
+      `
+      )
+      .order("diperbarui_di", { ascending: false })
+      .limit(200);
+    rows = fallback.data as Array<Record<string, unknown>> | null;
+    err = fallback.error;
   }
 
-  // Urut terbaru
-  query = query.order("diperbarui_di", { ascending: false });
+  if (err || !rows) return [];
 
-  // Pagination
-  const dari = (halaman - 1) * ukuran;
-  query = query.range(dari, dari + ukuran - 1);
-
-  const { data, error, count } = await query;
-
-  if (error || !data) {
-    return {
-      catatan: [],
-      total: 0,
-      halaman,
-      ukuran,
-      totalHalaman: 0,
-    };
-  }
-
-  // Transform data dengan handle profil (mungkin array dari Supabase)
-  const catatanData = data.map((item: Record<string, unknown>) => {
-    const profilData = Array.isArray(item.profil) ? item.profil[0] : item.profil;
-    return {
-      id: item.id as string,
-      judul: item.judul as string | null,
-      ringkasan: item.ringkasan as string,
-      visibilitas: item.visibilitas as string,
-      pemilik_id: item.pemilik_id as string,
-      diperbarui_di: item.diperbarui_di as string,
-      profil: profilData as { nama: string } | undefined,
-    };
-  });
-
-  return {
-    catatan: catatanData,
-    total: count ?? 0,
-    halaman,
-    ukuran,
-    totalHalaman: Math.ceil((count ?? 0) / ukuran),
-  };
+  return rows.map((item) => ({
+    id: String(item.id),
+    judul: (item.judul as string | null) ?? null,
+    ringkasan: String(item.ringkasan ?? ""),
+    visibilitas: item.visibilitas === "publik" ? "publik" : "pribadi",
+    pemilik_id: String(item.pemilik_id),
+    status: (item.status as StatusTodo) ?? "belum_mulai",
+    prioritas: (item.prioritas as PrioritasTodo) ?? "perlu_follow_up",
+    pic_id: (item.pic_id as string | null) ?? null,
+    pic_ids: parsePicIds(item),
+    pic_nama: (item.pic_nama as string | null) ?? null,
+    tenggat: (item.tenggat as string | null) ?? null,
+    diperbarui_di: String(item.diperbarui_di),
+    profil: parseProfil(item.profil),
+  }));
 }
 
 /**
- * Simpan/update catatan
+ * Simpan/update isi dokumen To-Do (autosave editor).
  */
 export async function simpanCatatan(
   id: string,
   input: unknown
 ): Promise<HasilOperasi> {
-  // Validasi UUID
-  const hasilUuid = uuidSchema.safeParse(id);
-  if (!hasilUuid.success) {
+  if (!uuidSchema.safeParse(id).success) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Validasi input
   const hasilValidasi = skemaSimpanFollowUp.safeParse(input);
   if (!hasilValidasi.success) {
     return {
@@ -294,62 +315,180 @@ export async function simpanCatatan(
 
   const data = hasilValidasi.data;
 
-  // Validasi ukuran JSON
-  const jsonString = JSON.stringify(data.isiJson);
-  if (jsonString.length > MAX_JSON_SIZE) {
-    return { berhasil: false, galat: "Ukuran konten terlalu besar (maksimal 200KB)" };
+  if (JSON.stringify(data.isiJson).length > MAX_JSON_SIZE) {
+    return {
+      berhasil: false,
+      galat: "Ukuran konten terlalu besar (maksimal 200KB)",
+    };
   }
 
-  // Validasi ukuran judul
-  if (data.judul && data.judul.length > 255) {
-    return { berhasil: false, galat: "Judul terlalu panjang (maksimal 255 karakter)" };
-  }
-
-  const supabase = await createClient();
-
-  // Verifikasi sesi
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Update dengan filter pemilik_id (keamanan eksplisit)
-  const { error } = await supabase
-    .from("follow_up")
-    .update({
-      judul: data.judul,
-      isi_json: data.isiJson,
-      isi_teks: data.isiTeks,
-      ringkasan: data.ringkasan,
-      visibilitas: data.visibilitas,
-    })
+  const supabase = await createClient();
+  const payloadUpdate: Record<string, unknown> = {
+    judul: data.judul,
+    isi_json: data.isiJson,
+    isi_teks: data.isiTeks,
+    ringkasan: data.ringkasan,
+    visibilitas: data.visibilitas,
+  };
+  if (data.status !== undefined) payloadUpdate.status = data.status;
+  if (data.prioritas !== undefined) payloadUpdate.prioritas = data.prioritas;
+  if (data.picIds !== undefined) {
+    payloadUpdate.pic_ids = data.picIds;
+    payloadUpdate.pic_id = data.picIds[0] ?? null;
+  } else if (data.picId !== undefined) {
+    payloadUpdate.pic_id = data.picId;
+  }
+  if (data.picNama !== undefined) payloadUpdate.pic_nama = data.picNama;
+  if (data.tenggat !== undefined) payloadUpdate.tenggat = data.tenggat;
+
+  const updateTable = supabase.from("follow_up") as unknown as {
+    update: (v: Record<string, unknown>) => {
+      eq: (c: string, val: string) => {
+        eq: (c2: string, val2: string) => Promise<{ error: { code?: string } | null }>;
+      };
+    };
+  };
+
+  let { error } = await updateTable
+    .update(payloadUpdate)
     .eq("id", id)
-    .eq("pemilik_id", user.id); // Filter pemilik - keamanan eksplisit
+    .eq("pemilik_id", userId);
+
+  if (error?.code === "42703" && "pic_ids" in payloadUpdate) {
+    const tanpaPicIds = { ...payloadUpdate };
+    delete tanpaPicIds.pic_ids;
+    const retry = await updateTable
+      .update(tanpaPicIds)
+      .eq("id", id)
+      .eq("pemilik_id", userId);
+    error = retry.error;
+  }
+
+  if (error?.code === "42703") {
+    const fallback = await supabase
+      .from("follow_up")
+      .update({
+        judul: data.judul,
+        isi_json: data.isiJson,
+        isi_teks: data.isiTeks,
+        ringkasan: data.ringkasan,
+        visibilitas: data.visibilitas,
+      })
+      .eq("id", id)
+      .eq("pemilik_id", userId);
+    error = fallback.error;
+  }
 
   if (error) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
+  revalidatePath("/follow-up");
+  revalidatePath(`/follow-up/${id}`);
+
   return { berhasil: true, pesan: "Tersimpan" };
 }
 
 /**
- * Simpan judul saja (dipakai autosave judul)
- * Tidak menyentuh isi_json, isi_teks, ringkasan, maupun visibilitas
+ * Perbarui metadata To-Do (status, prioritas, PIC, tenggat) dengan cepat.
+ */
+export async function simpanMetadataTodo(
+  id: string,
+  input: unknown
+): Promise<HasilOperasi> {
+  if (!uuidSchema.safeParse(id).success) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const parsed = skemaMetadataTodo.safeParse(input);
+  if (!parsed.success) {
+    return {
+      berhasil: false,
+      galat: parsed.error.issues[0]?.message ?? GALAT_GENERIK,
+    };
+  }
+
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const payload: Record<string, unknown> = {};
+  if (parsed.data.status !== undefined) payload.status = parsed.data.status;
+  if (parsed.data.prioritas !== undefined)
+    payload.prioritas = parsed.data.prioritas;
+  if (parsed.data.picIds !== undefined) {
+    payload.pic_ids = parsed.data.picIds;
+    payload.pic_id = parsed.data.picIds[0] ?? null;
+  } else if (parsed.data.picId !== undefined) {
+    payload.pic_id = parsed.data.picId;
+  }
+  if (parsed.data.picNama !== undefined)
+    payload.pic_nama = parsed.data.picNama || null;
+  if (parsed.data.tenggat !== undefined)
+    payload.tenggat = parsed.data.tenggat || null;
+
+  if (Object.keys(payload).length === 0) {
+    return { berhasil: true };
+  }
+
+  const supabase = await createClient();
+  const updateTable = supabase.from("follow_up") as unknown as {
+    update: (v: Record<string, unknown>) => {
+      eq: (c: string, val: string) => {
+        eq: (c2: string, val2: string) => Promise<{ error: { code?: string } | null }>;
+      };
+    };
+  };
+
+  let { error } = await updateTable
+    .update(payload)
+    .eq("id", id)
+    .eq("pemilik_id", userId);
+
+  // Fallback jika kolom pic_ids belum di-push (tetap simpan pic_id & pic_nama!)
+  if (error?.code === "42703" && "pic_ids" in payload) {
+    const tanpaPicIds = { ...payload };
+    delete tanpaPicIds.pic_ids;
+    const retry = await updateTable
+      .update(tanpaPicIds)
+      .eq("id", id)
+      .eq("pemilik_id", userId);
+    error = retry.error;
+  }
+
+  if (error) {
+    if (error.code === "42703") {
+      return {
+        berhasil: false,
+        galat:
+          "Kolom status/prioritas/PIC/tenggat belum tersedia. Jalankan `supabase db push` terlebih dahulu.",
+      };
+    }
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  revalidatePath("/follow-up");
+  revalidatePath(`/follow-up/${id}`);
+  return { berhasil: true, pesan: "Perubahan To-Do disimpan." };
+}
+
+/**
+ * Simpan judul saja (autosave judul).
  */
 export async function simpanJudul(
   id: string,
   judul: string | null
 ): Promise<HasilOperasi> {
-  // Validasi UUID
-  const hasilUuid = uuidSchema.safeParse(id);
-  if (!hasilUuid.success) {
+  if (!uuidSchema.safeParse(id).success) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Validasi judul
   const hasilJudul = z
     .string()
     .trim()
@@ -364,69 +503,55 @@ export async function simpanJudul(
     };
   }
 
-  const judulBersih = hasilJudul.data || null; // string kosong jadi null
-
-  const supabase = await createClient();
-
-  // Verifikasi sesi
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Update hanya kolom judul dengan filter pemilik_id (keamanan eksplisit)
+  const supabase = await createClient();
   const { data, error } = await supabase
     .from("follow_up")
-    .update({ judul: judulBersih })
+    .update({ judul: hasilJudul.data || null })
     .eq("id", id)
-    .eq("pemilik_id", user.id)
+    .eq("pemilik_id", userId)
     .select("id");
 
-  // Tidak ada baris yang berubah: catatan tidak ada atau bukan milik user
   if (error || !data || data.length === 0) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
+
+  revalidatePath("/follow-up");
+  revalidatePath(`/follow-up/${id}`);
 
   return { berhasil: true, pesan: "Tersimpan" };
 }
 
 /**
- * Ubah visibilitas catatan
+ * Ubah visibilitas To-Do (pribadi / publik).
  */
 export async function ubahVisibilitas(
   id: string,
   visibilitas: "pribadi" | "publik"
 ): Promise<HasilOperasi> {
-  // Validasi UUID
-  const hasilUuid = uuidSchema.safeParse(id);
-  if (!hasilUuid.success) {
+  if (!uuidSchema.safeParse(id).success) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Validasi visibilitas
-  const hasilValidasi = skemaUbahVisibilitas.safeParse({ visibilitas });
-  if (!hasilValidasi.success) {
+  if (!skemaUbahVisibilitas.safeParse({ visibilitas }).success) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
   const supabase = await createClient();
-
-  // Verifikasi sesi
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { berhasil: false, galat: GALAT_GENERIK };
-  }
-
-  // Update dengan filter pemilik_id (keamanan eksplisit)
   const { error } = await supabase
     .from("follow_up")
     .update({ visibilitas })
     .eq("id", id)
-    .eq("pemilik_id", user.id);
+    .eq("pemilik_id", userId);
 
   if (error) {
     return { berhasil: false, galat: GALAT_GENERIK };
@@ -434,83 +559,33 @@ export async function ubahVisibilitas(
 
   revalidatePath("/follow-up");
   revalidatePath(`/follow-up/${id}`);
-
   return { berhasil: true, pesan: "Visibilitas berhasil diubah" };
 }
 
 /**
- * Hapus catatan
+ * Hapus To-Do.
  */
 export async function hapusCatatan(id: string): Promise<HasilOperasi> {
-  // Validasi UUID
-  const hasilUuid = uuidSchema.safeParse(id);
-  if (!hasilUuid.success) {
+  if (!uuidSchema.safeParse(id).success) {
+    return { berhasil: false, galat: GALAT_GENERIK };
+  }
+
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
   const supabase = await createClient();
-
-  // Verifikasi sesi
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { berhasil: false, galat: GALAT_GENERIK };
-  }
-
-  // Delete dengan filter pemilik_id (keamanan eksplisit)
-  // Pertama cek apakah record ada dan milik user
-  const { count: checkCount } = await supabase
-    .from("follow_up")
-    .select("*", { count: "exact", head: true })
-    .eq("id", id)
-    .eq("pemilik_id", user.id);
-
-  if (!checkCount || checkCount === 0) {
-    return { berhasil: false, galat: GALAT_GENERIK };
-  }
-
-  // Delete
   const { error } = await supabase
     .from("follow_up")
     .delete()
     .eq("id", id)
-    .eq("pemilik_id", user.id);
+    .eq("pemilik_id", userId);
 
   if (error) {
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
   revalidatePath("/follow-up");
-
-  return { berhasil: true, pesan: "Catatan berhasil dihapus" };
-}
-
-/**
- * Cek apakah user adalah pemilik catatan
- */
-export async function cekPemilikCatatan(
-  id: string
-): Promise<{ adalahPemilik: boolean }> {
-  const hasilUuid = uuidSchema.safeParse(id);
-  if (!hasilUuid.success) {
-    return { adalahPemilik: false };
-  }
-
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { adalahPemilik: false };
-  }
-
-  const { count } = await supabase
-    .from("follow_up")
-    .select("*", { count: "exact", head: true })
-    .eq("id", id)
-    .eq("pemilik_id", user.id);
-
-  return { adalahPemilik: (count ?? 0) > 0 };
+  return { berhasil: true, pesan: "To-Do berhasil dihapus" };
 }

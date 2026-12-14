@@ -1,56 +1,56 @@
 import { notFound } from "next/navigation";
-import { z } from "zod";
-import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { ambilCatatan, cekPemilikCatatan } from "@/lib/actions/follow-up";
+import {
+  ambilOpsiKolaborator,
+  ambilProfilSaya,
+} from "@/lib/supabase/queries/pengguna";
+import { ambilCatatan } from "@/lib/actions/follow-up";
+import { tanggalHariIniWita360 } from "@/lib/360/auth-publik";
 import { HalamanEditor } from "./editor-client";
 
-interface HalamanDetailFollowUpProps {
+export const dynamic = "force-dynamic";
+
+interface HalamanDetailTodoProps {
   params: Promise<{ id: string }>;
 }
 
-/**
- * Validasi UUID
- */
 function isValidUuid(id: string): boolean {
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  return uuidRegex.test(id);
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    id
+  );
 }
 
-export default async function HalamanDetailFollowUp({
+export default async function HalamanDetailTodo({
   params,
-}: HalamanDetailFollowUpProps) {
+}: HalamanDetailTodoProps) {
   const { id } = await params;
 
-  // Validasi format UUID
   if (!isValidUuid(id)) {
     notFound();
   }
 
-  // Ambil profil user saat ini
-  const profil = await ambilProfilSaya();
-  const profilId = profil?.id ?? "";
+  // Paralel tanpa query ganda cekPemilikCatatan (pemilik dicek langsung dari pemilik_id === profilId)
+  const [profil, hasil, daftarStaf] = await Promise.all([
+    ambilProfilSaya(),
+    ambilCatatan(id),
+    ambilOpsiKolaborator(),
+  ]);
 
-  // Ambil data catatan
-  const hasil = await ambilCatatan(id);
-
-  // Jika gagal (termasuk tidak ada akses), tampilkan 404
-  // Ini memastikan "tidak ada" dan "tidak punya akses" memberikan respons identik
   if (!hasil.berhasil || !hasil.data) {
     notFound();
   }
 
+  const profilId = profil?.id ?? "";
   const catatan = hasil.data;
-
-  // Cek apakah user adalah pemilik
-  const { adalahPemilik } = await cekPemilikCatatan(id);
+  const adalahPemilik = Boolean(profilId && catatan.pemilik_id === profilId);
 
   return (
-      <div className="max-w-4xl mx-auto">
-        <HalamanEditor
-          catatan={catatan}
-          adalahPemilik={adalahPemilik}
-          profilId={profilId}
-        />
-      </div>
+    <div className="mx-auto max-w-5xl">
+      <HalamanEditor
+        catatan={catatan}
+        adalahPemilik={adalahPemilik}
+        daftarStaf={daftarStaf}
+        hariIniWita={tanggalHariIniWita360()}
+      />
+    </div>
   );
 }
