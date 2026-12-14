@@ -1,97 +1,81 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap");
-
-body {
-  --tt-toolbar-height: 44px;
-  --tt-theme-text: var(--tt-gray-light-900);
-
-  .dark & {
-    --tt-theme-text: var(--tt-gray-dark-900);
-  }
-}
-
-body {
-  font-family: "Inter", sans-serif;
-  color: var(--tt-theme-text);
-  font-optical-sizing: auto;
-  font-weight: 400;
-  font-style: normal;
-  padding: 0;
-  overscroll-behavior-y: none;
-}
-
-html,
-body {
-  overscroll-behavior-x: none;
-}
-
-html,
-body,
-#root,
-#app {
-  height: 100%;
-  background-color: var(--tt-bg-color);
-}
-
-::-webkit-scrollbar {
-  width: 0.25rem;
-}
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--tt-scrollbar-color) transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: var(--tt-scrollbar-color);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.tiptap.ProseMirror {
-  font-family: "DM Sans", sans-serif;
-}
+/* Styles scoped untuk Editor Google Docs-style (tanpa menimpa style body global) */
 
 .simple-editor-wrapper {
-  width: max-content;
-  height: 100vh;
-  overflow: auto;
+  --tt-toolbar-height: 46px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  background-color: color-mix(in oklab, var(--muted) 45%, transparent);
+  overflow: visible;
+}
+
+.simple-editor-toolbar-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  border-bottom: 1px solid var(--border);
+  border-top-left-radius: 0.75rem;
+  border-top-right-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--card) 96%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 .simple-editor-search-and-replace {
   position: fixed;
-  top: calc(var(--tt-toolbar-height) + 0.5rem);
-  right: 0.5rem;
+  top: calc(var(--tt-toolbar-height) + 4rem);
+  right: 1rem;
   z-index: 51;
-  max-height: calc(100dvh - var(--tt-toolbar-height) - 1rem);
+  max-height: calc(100dvh - var(--tt-toolbar-height) - 5rem);
+}
+
+.simple-editor-canvas {
+  width: 100%;
+  padding: 1.5rem 1rem 2.5rem;
 }
 
 .simple-editor-content {
-  max-width: 648px;
+  max-width: 816px;
   width: 100%;
+  min-height: 620px;
   margin: 0 auto;
-  height: 100%;
   display: flex;
   flex-direction: column;
   flex: 1;
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.06);
 }
 
 .simple-editor-content .tiptap.ProseMirror.simple-editor {
   flex: 1;
-  padding: 3rem 3rem 30vh;
+  padding: 2.75rem 3.25rem 5rem;
+  font-size: 0.96rem;
+  line-height: 1.75;
+  outline: none;
 }
 
-@media screen and (max-width: 480px) {
-  .simple-editor-search-and-replace {
-    top: 0.5rem;
-    left: 0.5rem;
-    width: auto;
-    max-height: calc(100dvh - 1rem);
+.simple-editor-content .tiptap.ProseMirror p.is-editor-empty:first-child::before {
+  content: "Mulai menulis catatan, daftar tugas, atau tempel (Ctrl+V) gambar di sini...";
+  color: var(--muted-foreground);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  opacity: 0.65;
+}
+
+@media screen and (max-width: 640px) {
+  .simple-editor-canvas {
+    padding: 0.75rem 0.5rem 1.5rem;
+  }
+
+  .simple-editor-content {
+    min-height: 460px;
   }
 
   .simple-editor-content .tiptap.ProseMirror.simple-editor {
-    padding: 1rem 1.5rem 30vh;
+    padding: 1.25rem 1.25rem 3rem;
   }
 }
