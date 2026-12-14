@@ -15,6 +15,7 @@ import {
   Inbox,
   Loader2,
   Mail,
+  MessageCircle,
   RefreshCw,
   Search,
   Trash2,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { DialogWhatsappPelamar } from "./dialog-whatsapp-pelamar";
 import { KartuPelamar } from "./kartu-pelamar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -96,6 +98,14 @@ export function DaftarPelamarKlien({
 
   // Dialog Bulk Hapus
   const [bulkHapusOpen, setBulkHapusOpen] = useState(false);
+
+  // Dialog Bulk WhatsApp
+  const [bulkWaOpen, setBulkWaOpen] = useState(false);
+
+  const pelamarTerpilih = useMemo(
+    () => lamaran.filter((item) => selectedIds.has(item.id)),
+    [lamaran, selectedIds]
+  );
 
   // Peta judul lowongan untuk label SelectValue
   const petaLowongan = useMemo(() => {
@@ -445,6 +455,16 @@ export function DaftarPelamarKlien({
               <Button
                 variant="outline"
                 size="sm"
+                className="border-emerald-600/40 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-500/40 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                onClick={() => setBulkWaOpen(true)}
+                disabled={isPending}
+              >
+                <MessageCircle className="mr-1.5 size-3.5" />
+                WhatsApp ({selectedIds.size})
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => {
                   setTargetStatus("wawancara");
                   setKirimEmail(STATUS_DEFAULT_EMAIL.has("wawancara"));
@@ -613,7 +633,7 @@ export function DaftarPelamarKlien({
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Mengirim pembaruan status beserta tautan pelacakan lamaran
-                  secara batch lewat Resend.
+                  secara batch lewat Brevo.
                 </p>
               </div>
             </label>
@@ -670,6 +690,13 @@ export function DaftarPelamarKlien({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Dialog Bulk WhatsApp */}
+      <DialogWhatsappPelamar
+        open={bulkWaOpen}
+        onOpenChange={setBulkWaOpen}
+        pelamar={pelamarTerpilih}
+        onSelesaiKirim={() => router.refresh()}
+      />
     </div>
   );
 }
