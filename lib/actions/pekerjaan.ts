@@ -10,7 +10,8 @@ import {
   skemaPekerjaan,
   skemaUpdatePekerjaan
 } from "@/lib/schemas/pekerjaan";
-import { createClient } from "@/lib/supabase/server";
+import { createClientAdmin } from "@/lib/supabase/admin";
+import { ambilUserIdTerverifikasi, createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { jadwalkanDeadlineReminder } from "./push-notification";
@@ -201,10 +202,31 @@ export async function buatPekerjaan(input: unknown): Promise<HasilOperasi<{ id: 
     }
   }
 
+  // Jika opsi "Masukkan ke Kalender Kegiatan" aktif -> simpan ke tabel kegiatan
+  let masukKalenderBerhasil = false;
+  if (data.kalenderKegiatan) {
+    const resKal = await simpanKegiatanDariPekerjaan({
+      pekerjaanId: pekerjaan.id,
+      userId: user.id,
+      nama: data.nama,
+      deskripsi: data.keterangan ?? null,
+      tanggal: data.tanggal,
+      jamMulai: data.kalenderKegiatan.jam_mulai,
+      jamSelesai: data.kalenderKegiatan.jam_selesai,
+      jenis: data.kalenderKegiatan.jenis,
+      lokasi: data.kalenderKegiatan.lokasi ?? null,
+      linkOnline: data.kalenderKegiatan.link_online ?? null,
+      aturan: data.aturan,
+    });
+    masukKalenderBerhasil = resKal.berhasil;
+  }
+
   return {
     berhasil: true,
     data: { id: pekerjaan.id },
-    pesan: "Pekerjaan berhasil dibuat",
+    pesan: masukKalenderBerhasil
+      ? "Pekerjaan berhasil dibuat & dimasukkan ke Kalender Kegiatan"
+      : "Pekerjaan berhasil dibuat",
   };
 }
 
@@ -747,4 +769,151 @@ export async function cekKejadianTerbaru(pekerjaanId: number): Promise<boolean> 
     .single();
 
   return maxTanggal?.tanggal_jadwal === pekerjaan.tanggal_jadwal;
+}
+
+// ========================
+// INTEGRASI KALENDER KEGIATAN
+// ========================
+
+async function simpanKegiatanDariPekerjaan(args: {
+  pekerjaanId: number;
+  userId: string;
+  nama: string;
+  deskripsi: string | null;
+  tanggal: string;
+  jamMulai: string;
+  jamSelesai: string;
+  jenis: "offline" | "online";
+  lokasi: string | null;
+  linkOnline: string | null;
+  aturan?: {
+    frekuensi: "harian" | "mingguan" | "bulanan" | "tahunan";
+    interval_ulang: number;
+    hari_minggu?: string[];
+    berakhir_pada?: string;
+    jumlah_kejadian?: number;
+  };
+}): Promise<HasilOperasi<{ id: number }>> {
+  if (args.jamMulai >= args.jamSelesai) {
+    return {
+      berhasil: false,
+      galat: "Jam selesai kegiatan harus setelah jam mulai.",
+    };
+  }
+
+  if (args.jenis === "offline" && !args.lokasi?.trim()) {
+    return {
+      berhasil: false,
+      galat: "Lokasi wajib diisi untuk kegiatan offline.",
+    };
+  }
+
+  const admin = createClientAdmin();
+  const payloadDasar = {
+    nama: args.nama.slice(0, 200),
+    deskripsi: args.deskripsi ? args.deskripsi.slice(0, 1000) : null,
+    tanggal: args.tanggal,
+    jam_mulai: args.jamMulai,
+    jam_selesai: args.jamSelesai,
+    jenis: args.jenis,
+    lokasi: args.jenis === "offline" ? args.lokasi?.trim() || "Kantor YHC" : null,
+    link_online: args.jenis === "online" ? args.linkOnline?.trim() || null : null,
+    dibuat_oleh: args.userId,
+    berulang: Boolean(args.aturan),
+    frekuensi: args.aturan ? args.aturan.frekuensi : null,
+    interval_ulang: args.aturan ? args.aturan.interval_ulang : null,
+    hari_minggu:
+      args.aturan && args.aturan.frekuensi === "mingguan"
+        ? args.aturan.hari_minggu ?? null
+        : null,
+    berakhir_pada: args.aturan ? args.aturan.berakhir_pada ?? null : null,
+    jumlah_kejadian: args.aturan ? args.aturan.jumlah_kejadian ?? null : null,
+  };
+
+  let { data, error } = await (admin.from("kegiatan") as unknown as {
+    insert: (v: Record<string, unknown>) => {
+      select: (c: string) => {
+        single: () => Promise<{
+          data: { id: number } | null;
+          error: { code?: string; message?: string } | null;
+        }>;
+      };
+    };
+  })
+    .insert({
+      ...payloadDasar,
+      pekerjaan_id: args.pekerjaanId,
+    })
+    .select("id")
+    .single();
+
+  // Fallback jika kolom pekerjaan_id belum di-push
+  if (error?.code === "42703") {
+    const fallback = await admin
+      .from("kegiatan")
+      .insert(payloadDasar)
+      .select("id")
+      .single();
+    data = fallback.data;
+    error = fallback.error;
+  }
+
+  if (error || !data) {
+    return {
+      berhasil: false,
+      galat: `Gagal memasukkan ke Kalender Kegiatan: ${error?.message ?? ""}`,
+    };
+  }
+
+  revalidatePath("/kegiatan");
+  return {
+    berhasil: true,
+    data: { id: data.id },
+    pesan: "Berhasil dimasukkan ke Kalender Kegiatan!",
+  };
+}
+
+/**
+ * Masukkan pekerjaan yang sudah ada ke Kalender Kegiatan HC.
+ */
+export async function masukkanPekerjaanKeKalender(
+  pekerjaanId: number,
+  input: {
+    tanggal?: string;
+    jam_mulai: string;
+    jam_selesai: string;
+    jenis: "offline" | "online";
+    lokasi?: string | null;
+    link_online?: string | null;
+  }
+): Promise<HasilOperasi<{ id: number }>> {
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
+    return { berhasil: false, galat: "Sesi login tidak valid." };
+  }
+
+  const supabase = await createClient();
+  const { data: pekerjaan, error } = await supabase
+    .from("pekerjaan")
+    .select("id, nama, keterangan, tanggal")
+    .eq("id", pekerjaanId)
+    .is("dihapus_di", null)
+    .single();
+
+  if (error || !pekerjaan) {
+    return { berhasil: false, galat: "Pekerjaan tidak ditemukan." };
+  }
+
+  return simpanKegiatanDariPekerjaan({
+    pekerjaanId: pekerjaan.id,
+    userId,
+    nama: pekerjaan.nama,
+    deskripsi: pekerjaan.keterangan,
+    tanggal: input.tanggal || pekerjaan.tanggal,
+    jamMulai: input.jam_mulai,
+    jamSelesai: input.jam_selesai,
+    jenis: input.jenis,
+    lokasi: input.lokasi ?? null,
+    linkOnline: input.link_online ?? null,
+  });
 }

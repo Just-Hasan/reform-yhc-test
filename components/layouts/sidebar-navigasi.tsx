@@ -71,9 +71,9 @@ const navItems: NavItem[] = [
     icon: ClipboardList,
   },
   {
-    title: "Follow Up",
+    title: "To-Do List",
     href: "/follow-up",
-    icon: FileText,
+    icon: CheckSquare,
   },
 
 ];

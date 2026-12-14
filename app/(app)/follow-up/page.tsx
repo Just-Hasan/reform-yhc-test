@@ -1,90 +1,47 @@
 import { Suspense } from "react";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import { ambilDaftarCatatan } from "@/lib/actions/follow-up";
+import { ambilSemuaCatatanAkses } from "@/lib/actions/follow-up";
+import { tanggalHariIniWita360 } from "@/lib/360/auth-publik";
 import { DaftarFollowUp } from "@/components/features/follow-up/daftar";
 import { GridSkeleton } from "@/components/features/follow-up/skeleton";
 
-interface HalamanFollowUpProps {
-  searchParams: Promise<{
-    filter?: string;
-    tampilan?: string;
-    q?: string;
-    page?: string;
-  }>;
-}
+export const dynamic = "force-dynamic";
 
-async function getFilters(searchParams: HalamanFollowUpProps["searchParams"]) {
-  const params = await searchParams;
+export const metadata = {
+  title: "To-Do List – Re:Form",
+};
 
-  // Parse filter
-  let filter: "punya_saya" | "publik" | "semua" = "punya_saya";
-  if (params.filter === "publik" || params.filter === "semua") {
-    filter = params.filter;
-  }
+async function TodoListContent() {
+  const [profil, semuaCatatan] = await Promise.all([
+    ambilProfilSaya(),
+    ambilSemuaCatatanAkses(),
+  ]);
 
-  // Parse tampilan
-  let tampilan: "grid" | "tabel" = "grid";
-  if (params.tampilan === "tabel") {
-    tampilan = "tabel";
-  }
-
-  return {
-    filter,
-    tampilan,
-    pencarian: params.q,
-    halaman: params.page ? parseInt(params.page, 10) : 1,
-  };
-}
-
-async function FollowUpContent({ searchParams }: HalamanFollowUpProps) {
-  const profil = await ambilProfilSaya();
-  const filters = await getFilters(searchParams);
-
-  // Ambil data dari server action
-  const { catatan, total, halaman, ukuran, totalHalaman } = await ambilDaftarCatatan({
-    filter: filters.filter,
-    pencarian: filters.pencarian,
-    halaman: filters.halaman,
-    ukuran: 24,
-  });
+  const hariIniWita = tanggalHariIniWita360();
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Follow Up</h1>
-        <p className="text-sm text-muted-foreground">
-          Brain dump dan catatan untuk pekerjaan
-        </p>
-      </div>
-
-      <DaftarFollowUp
-        catatanAwal={catatan}
-        totalAwal={total}
-        halamanAwal={halaman}
-        ukuranAwal={ukuran}
-        filterAwal={filters.filter}
-        tampilanAwal={filters.tampilan}
-        pencarianAwal={filters.pencarian}
-        profilId={profil?.id ?? ""}
-      />
-    </div>
+    <DaftarFollowUp
+      catatanAwal={semuaCatatan}
+      profilId={profil?.id ?? ""}
+      hariIniWita={hariIniWita}
+    />
   );
 }
 
-export default function HalamanFollowUp({ searchParams }: HalamanFollowUpProps) {
+export default function HalamanTodoList() {
   return (
-    <Suspense fallback={
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold">Follow Up</h1>
-          <p className="text-sm text-muted-foreground">
-            Brain dump dan catatan untuk pekerjaan
-          </p>
-        </div>
-        <GridSkeleton />
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">To-Do List</h1>
+        <p className="text-sm text-muted-foreground">
+          Daftar tugas, tindak lanjut, PIC, prioritas, tenggat, dan catatan
+          dokumen bergaya Google Docs
+        </p>
       </div>
-    }>
-      <FollowUpContent searchParams={searchParams} />
-    </Suspense>
+
+      <Suspense fallback={<GridSkeleton />}>
+        <TodoListContent />
+      </Suspense>
+    </div>
   );
 }

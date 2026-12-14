@@ -451,7 +451,9 @@ export const ImageUploadNode: React.FC<NodeViewProps> = (props) => {
     useFileUpload(uploadOptions)
 
   const handleUpload = async (files: File[]) => {
-    const urls = await uploadFiles(files)
+    const urls = (await uploadFiles(files))
+      .map((u) => u.trim())
+      .filter((u) => u.length > 0)
 
     if (urls.length > 0) {
       const pos = props.getPos()
@@ -459,14 +461,15 @@ export const ImageUploadNode: React.FC<NodeViewProps> = (props) => {
       if (isValidPosition(pos)) {
         const imageNodes = urls.map((url, index) => {
           const filename =
-            files[index]?.name.replace(/\.[^/.]+$/, "") || "unknown"
+            files[index]?.name.replace(/\.[^/.]+$/, "") || "gambar"
           return {
-            type: extension.options.type,
+            type: extension.options.type || "image",
             attrs: {
-              ...extension.options,
               src: url,
               alt: filename,
               title: filename,
+              align: "center",
+              width: "100%",
             },
           }
         })

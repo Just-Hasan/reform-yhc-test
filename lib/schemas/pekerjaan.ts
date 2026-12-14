@@ -79,6 +79,16 @@ const skemaPekerjaanBase = z.object({
       jumlah_kejadian: z.number().int().positive().optional(),
     })
     .optional(),
+  // Opsional: masukkan langsung ke Kalender Kegiatan HC
+  kalenderKegiatan: z
+    .object({
+      jam_mulai: z.string().regex(/^\d{2}:\d{2}$/, "Format jam mulai HH:MM"),
+      jam_selesai: z.string().regex(/^\d{2}:\d{2}$/, "Format jam selesai HH:MM"),
+      jenis: z.enum(["offline", "online"]),
+      lokasi: z.string().max(200).nullable().optional(),
+      link_online: z.string().max(500).nullable().optional(),
+    })
+    .optional(),
 });
 
 /**
