@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 
 import { AksiStatusLamaran } from "@/components/features/rekrutmen/aksi-status-lamaran";
+import { TombolWhatsappPelamar } from "@/components/features/rekrutmen/tombol-whatsapp-pelamar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -31,6 +33,7 @@ import {
   ambilDetailLamaran,
   buatTautanCv,
 } from "@/lib/supabase/queries/lamaran";
+import { ambilRiwayatWhatsappPelamar } from "@/lib/actions/whatsapp";
 import { formatTanggalWaktu } from "@/lib/tanggal";
 import { KELAS_STATUS_LAMARAN, LABEL_STATUS_LAMARAN } from "@/lib/status";
 
@@ -60,7 +63,10 @@ export default async function HalamanDetailPelamar({
     notFound();
   }
 
-  const tautanCv = await buatTautanCv(lamaran.path_cv);
+  const [tautanCv, riwayatWa] = await Promise.all([
+    buatTautanCv(lamaran.path_cv),
+    ambilRiwayatWhatsappPelamar(lamaran.id),
+  ]);
 
   return (
       <div className="space-y-6">
@@ -103,17 +109,28 @@ export default async function HalamanDetailPelamar({
             </div>
           </div>
 
-          {tautanCv && (
-            <Button
-              nativeButton={false}
-              render={
-                <a href={tautanCv} target="_blank" rel="noopener noreferrer" />
-              }
-            >
-              <Download />
-              Unduh CV
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <TombolWhatsappPelamar
+              pelamar={{
+                id: lamaran.id,
+                nama: lamaran.nama,
+                telepon: lamaran.telepon,
+                judulLowongan: lamaran.judulLowongan,
+                unitLowongan: lamaran.unitLowongan,
+              }}
+            />
+            {tautanCv && (
+              <Button
+                nativeButton={false}
+                render={
+                  <a href={tautanCv} target="_blank" rel="noopener noreferrer" />
+                }
+              >
+                <Download />
+                Unduh CV
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">
@@ -182,6 +199,52 @@ export default async function HalamanDetailPelamar({
                   </p>
                 )}
               </div>
+
+              {riwayatWa.length > 0 && (
+                <>
+                  <Separator />
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Riwayat Pesan WhatsApp ({riwayatWa.length})
+                    </p>
+                    <div className="space-y-2">
+                      {riwayatWa.map((log) => (
+                        <div
+                          key={log.id}
+                          className="rounded-lg border bg-muted/20 p-3 text-xs space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <Badge
+                                variant={
+                                  log.status === "gagal"
+                                    ? "destructive"
+                                    : "secondary"
+                                }
+                                className="text-[10px]"
+                              >
+                                {log.metode === "wa_web"
+                                  ? "WA Web"
+                                  : log.metode === "fonnte"
+                                    ? "Fonnte"
+                                    : "Meta Cloud"}
+                                {" • "}
+                                {log.status}
+                              </Badge>
+                            </div>
+                            <span className="text-muted-foreground">
+                              {formatTanggalWaktu(log.dikirim_pada)}
+                            </span>
+                          </div>
+                          <p className="line-clamp-3 whitespace-pre-line text-muted-foreground">
+                            {log.isi_pesan}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
 
