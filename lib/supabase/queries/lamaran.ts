@@ -14,6 +14,7 @@ import {
   geserBulan,
   kunciBulanSekarang,
 } from "@/lib/periode-tren";
+import type { PrioritasKandidat } from "@/lib/status";
 
 export const STATUS_LAMARAN = [
   "baru",
@@ -56,6 +57,7 @@ export type BarisLamaran = {
   email: string;
   telepon: string;
   status: string;
+  prioritas: PrioritasKandidat;
   dilamar_di: string;
   dikecualikan_metrik: boolean;
   lowongan_id: number;
@@ -63,6 +65,22 @@ export type BarisLamaran = {
   unitLowongan: string | null;
   slugLowongan: string | null;
 };
+
+export type UrutanLamaran =
+  | "terbaru"
+  | "terlama"
+  | "prioritas_desc"
+  | "nama_asc"
+  | "nama_desc";
+
+function normalisasiPrioritas(v: unknown): PrioritasKandidat {
+  if (v === "tinggi" || v === "rendah") return v;
+  return "normal";
+}
+
+function sanitasiKataPencarian(raw: string): string {
+  return raw.replace(/[,()%*\\]/g, " ").trim().slice(0, 120);
+}
 
 export type StatistikLamaran = {
   total: number;
@@ -89,13 +107,15 @@ export async function cekAksesPelamar(): Promise<boolean> {
 }
 
 /**
- * Ambil daftar pelamar dengan filter, pencarian, dan paginasi.
+ * Ambil daftar pelamar dengan filter, pencarian Postgres (pg_trgm), pengurutan, dan paginasi range(from, to).
  */
 export const ambilDaftarLamaran = cache(
   async (filter?: {
     lowonganId?: number;
     status?: string;
+    prioritas?: PrioritasKandidat;
     pencarian?: string;
+    urut?: UrutanLamaran;
     halaman?: number;
     ukuranHalaman?: number;
   }): Promise<{
@@ -105,57 +125,108 @@ export const ambilDaftarLamaran = cache(
     ukuranHalaman: number;
     totalHalaman: number;
   }> => {
-    const halaman = filter?.halaman ?? 1;
-    const ukuranHalaman = filter?.ukuranHalaman ?? 10;
+    const halaman = Math.max(1, filter?.halaman ?? 1);
+    const ukuranHalaman = Math.min(100, Math.max(1, filter?.ukuranHalaman ?? 12));
     const dari = (halaman - 1) * ukuranHalaman;
+    const sampai = dari + ukuranHalaman - 1;
+    const urut: UrutanLamaran = filter?.urut ?? "terbaru";
+    const kata = filter?.pencarian ? sanitasiKataPencarian(filter.pencarian) : "";
 
     const admin = createClientAdmin();
 
-    let query = admin
-      .from("lamaran")
-      .select(
-        `
-        id, nama, email, telepon, status, dilamar_di, dikecualikan_metrik,
-        lowongan_id,
-        lowongan:lowongan_id(id, judul, unit, slug)
-      `,
-        { count: "exact" }
-      )
-      .order("dilamar_di", { ascending: false });
+    const bangunQuery = (sertakanPrioritas: boolean) => {
+      const kolom = sertakanPrioritas
+        ? `id, nama, email, telepon, status, prioritas, dilamar_di, dikecualikan_metrik, lowongan_id, lowongan:lowongan_id(id, judul, unit, slug)`
+        : `id, nama, email, telepon, status, dilamar_di, dikecualikan_metrik, lowongan_id, lowongan:lowongan_id(id, judul, unit, slug)`;
 
-    if (filter?.lowonganId) {
-      query = query.eq("lowongan_id", filter.lowonganId);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q = (admin as any).from("lamaran").select(kolom, { count: "exact" });
+
+      if (filter?.lowonganId) {
+        q = q.eq("lowongan_id", filter.lowonganId);
+      }
+
+      if (filter?.status) {
+        q = q.eq("status", filter.status);
+      }
+
+      if (sertakanPrioritas && filter?.prioritas) {
+        q = q.eq("prioritas", filter.prioritas);
+      }
+
+      if (kata) {
+        q = q.or(
+          `nama.ilike.%${kata}%,email.ilike.%${kata}%,telepon.ilike.%${kata}%`
+        );
+      }
+
+      switch (urut) {
+        case "terlama":
+          q = q.order("dilamar_di", { ascending: true }).order("id", { ascending: true });
+          break;
+        case "nama_asc":
+          q = q.order("nama", { ascending: true }).order("id", { ascending: false });
+          break;
+        case "nama_desc":
+          q = q.order("nama", { ascending: false }).order("id", { ascending: false });
+          break;
+        case "prioritas_desc":
+          if (sertakanPrioritas) {
+            // 'tinggi' > 'rendah' > 'normal' secara alfabetis terbalik tidak pas,
+            // jadi urutkan: 'tinggi' dulu lewat urutan eksplisit? Di Postgres 'tinggi' > 'rendah' > 'normal'
+            // sehingga DESC menaruh 'tinggi' paling atas!
+            q = q
+              .order("prioritas", { ascending: false })
+              .order("dilamar_di", { ascending: false })
+              .order("id", { ascending: false });
+          } else {
+            q = q.order("dilamar_di", { ascending: false }).order("id", { ascending: false });
+          }
+          break;
+        case "terbaru":
+        default:
+          q = q.order("dilamar_di", { ascending: false }).order("id", { ascending: false });
+          break;
+      }
+
+      return q.range(dari, sampai);
+    };
+
+    let hasil = await bangunQuery(true);
+    if (hasil.error && hasil.error.code === "42703") {
+      hasil = await bangunQuery(false);
     }
 
-    if (filter?.status) {
-      query = query.eq("status", filter.status);
+    if (hasil.error) {
+      throw new Error(`Gagal mengambil daftar pelamar: ${hasil.error.message}`);
     }
 
-    if (filter?.pencarian) {
-      query = query.or(
-        `nama.ilike.%${filter.pencarian}%,email.ilike.%${filter.pencarian}%`
-      );
-    }
-
-    const { data, count, error } = await query.range(
-      dari,
-      dari + ukuranHalaman - 1
-    );
-
-    if (error) {
-      throw new Error(`Gagal mengambil daftar pelamar: ${error.message}`);
-    }
-
-    const lamaran: BarisLamaran[] = (data ?? []).map((baris) => {
-      const lowongan = baris.lowongan as unknown as
+    const rows = (hasil.data ?? []) as Array<{
+      id: number;
+      nama: string;
+      email: string;
+      telepon: string;
+      status: string;
+      prioritas?: string | null;
+      dilamar_di: string;
+      dikecualikan_metrik: boolean;
+      lowongan_id: number;
+      lowongan:
         | { id: number; judul: string; unit: string | null; slug: string | null }
         | null;
+    }>;
+
+    const lamaran: BarisLamaran[] = rows.map((baris) => {
+      const lowongan = Array.isArray(baris.lowongan)
+        ? baris.lowongan[0]
+        : baris.lowongan;
       return {
         id: baris.id,
         nama: baris.nama,
         email: baris.email,
         telepon: baris.telepon,
         status: baris.status,
+        prioritas: normalisasiPrioritas(baris.prioritas),
         dilamar_di: baris.dilamar_di,
         dikecualikan_metrik: baris.dikecualikan_metrik,
         lowongan_id: baris.lowongan_id,
@@ -165,12 +236,13 @@ export const ambilDaftarLamaran = cache(
       };
     });
 
+    const total = hasil.count ?? 0;
     return {
       lamaran,
-      total: count ?? 0,
+      total,
       halaman,
       ukuranHalaman,
-      totalHalaman: Math.ceil((count ?? 0) / ukuranHalaman),
+      totalHalaman: Math.max(1, Math.ceil(total / ukuranHalaman)),
     };
   }
 );
@@ -179,14 +251,19 @@ export const ambilDaftarLamaran = cache(
  * Ambil satu lamaran beserta detail lowongannya.
  */
 export const ambilDetailLamaran = cache(
-  async (id: number): Promise<BarisLamaran & { path_cv: string; persetujuan_data_di: string } | null> => {
+  async (
+    id: number
+  ): Promise<
+    (BarisLamaran & { path_cv: string; persetujuan_data_di: string }) | null
+  > => {
     const admin = createClientAdmin();
 
-    const { data, error } = await admin
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let res = await (admin as any)
       .from("lamaran")
       .select(
         `
-        id, nama, email, telepon, status, dilamar_di, dikecualikan_metrik,
+        id, nama, email, telepon, status, prioritas, dilamar_di, dikecualikan_metrik,
         path_cv, persetujuan_data_di, lowongan_id,
         lowongan:lowongan_id(id, judul, unit, slug)
       `
@@ -194,11 +271,41 @@ export const ambilDetailLamaran = cache(
       .eq("id", id)
       .maybeSingle();
 
-    if (error || !data) return null;
+    if (res.error && res.error.code === "42703") {
+      res = await admin
+        .from("lamaran")
+        .select(
+          `
+          id, nama, email, telepon, status, dilamar_di, dikecualikan_metrik,
+          path_cv, persetujuan_data_di, lowongan_id,
+          lowongan:lowongan_id(id, judul, unit, slug)
+        `
+        )
+        .eq("id", id)
+        .maybeSingle();
+    }
 
-    const lowongan = data.lowongan as unknown as
-      | { id: number; judul: string; unit: string | null; slug: string | null }
-      | null;
+    if (res.error || !res.data) return null;
+    const data = res.data as {
+      id: number;
+      nama: string;
+      email: string;
+      telepon: string;
+      status: string;
+      prioritas?: string | null;
+      dilamar_di: string;
+      dikecualikan_metrik: boolean;
+      path_cv: string;
+      persetujuan_data_di: string;
+      lowongan_id: number;
+      lowongan:
+        | { id: number; judul: string; unit: string | null; slug: string | null }
+        | null;
+    };
+
+    const lowongan = Array.isArray(data.lowongan)
+      ? data.lowongan[0]
+      : data.lowongan;
 
     return {
       id: data.id,
@@ -206,6 +313,7 @@ export const ambilDetailLamaran = cache(
       email: data.email,
       telepon: data.telepon,
       status: data.status,
+      prioritas: normalisasiPrioritas(data.prioritas),
       dilamar_di: data.dilamar_di,
       dikecualikan_metrik: data.dikecualikan_metrik,
       path_cv: data.path_cv,

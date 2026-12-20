@@ -2,7 +2,7 @@
 
 /**
  * Navigasi tab untuk halaman Pelamar:
- * - Tab 1: Daftar Pelamar (filter, bulk ubah status + email, bulk ZIP CV, bulk delete)
+ * - Tab 1: Daftar Pelamar (pencarian & paginasi server-side, prioritas kandidat, Quick View CV, bulk actions)
  * - Tab 2: Time to Hire & Time to Fill (analitik KPI + ekspor Excel .xlsx)
  */
 
@@ -26,18 +26,25 @@ import type {
 
 interface TabsPelamarProps {
   tabAwal?: "daftar" | "metrik";
-  lamaran: BarisLamaran[];
+  lamaranAwal: BarisLamaran[];
+  totalAwal: number;
+  totalHalamanAwal: number;
+  ukuranHalaman: number;
   daftarLowongan: { id: number; judul: string }[];
   metrik: DataMetrikRekrutmen;
 }
 
 export function TabsPelamar({
   tabAwal = "daftar",
-  lamaran,
+  lamaranAwal,
+  totalAwal,
+  totalHalamanAwal,
+  ukuranHalaman,
   daftarLowongan,
   metrik,
 }: TabsPelamarProps) {
   const [tab, setTab] = useState<"daftar" | "metrik">(tabAwal);
+  const [totalBadge, setTotalBadge] = useState<number>(totalAwal);
 
   return (
     <Tabs
@@ -50,7 +57,7 @@ export function TabsPelamar({
           <Users className="size-4" />
           Daftar Pelamar
           <Badge variant="secondary" className="ml-0.5 text-[11px]">
-            {lamaran.length}
+            {totalBadge}
           </Badge>
         </TabsTrigger>
         <TabsTrigger value="metrik" className="gap-2">
@@ -64,14 +71,18 @@ export function TabsPelamar({
           <CardHeader>
             <CardTitle className="text-base">Daftar Pelamar</CardTitle>
             <CardDescription>
-              Saring, urutkan, ubah status massal, unduh CV (.zip), atau hapus
-              kandidat terpilih
+              Cari dan saring langsung dari database, atur prioritas kandidat,
+              pratinjau CV cepat, atau lakukan aksi massal
             </CardDescription>
           </CardHeader>
           <CardContent>
             <DaftarPelamarKlien
-              lamaran={lamaran}
+              lamaranAwal={lamaranAwal}
+              totalAwal={totalAwal}
+              totalHalamanAwal={totalHalamanAwal}
+              ukuranHalaman={ukuranHalaman}
               daftarLowongan={daftarLowongan}
+              onTotalBerubah={setTotalBadge}
             />
           </CardContent>
         </Card>

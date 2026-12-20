@@ -16,6 +16,10 @@ import {
   kirimNotifikasiStatusLamaran,
   type PenerimaNotifikasiStatus,
 } from "@/lib/email/notifikasi-lamaran";
+import {
+  PRIORITAS_KANDIDAT,
+  type PrioritasKandidat,
+} from "@/lib/status";
 
 export type HasilOperasiLamaran =
   | { berhasil: true; pesan?: string }
@@ -286,4 +290,77 @@ export async function tandaiExcludeMetrik(
   revalidatePath("/beranda");
 
   return { berhasil: true, pesan: "Data pelamar diperbarui." };
+}
+
+/**
+ * Ubah prioritas satu atau beberapa kandidat (khusus Super Admin & HCM).
+ */
+export async function ubahBanyakPrioritasLamaran(
+  ids: number[],
+  prioritas: PrioritasKandidat
+): Promise<HasilOperasiLamaran> {
+  const validIds = Array.from(
+    new Set(ids.filter((id) => Number.isInteger(id) && id > 0))
+  );
+
+  if (validIds.length === 0 || validIds.length > 100) {
+    return { berhasil: false, galat: "Pilih antara 1 hingga 100 pelamar." };
+  }
+
+  if (!PRIORITAS_KANDIDAT.includes(prioritas)) {
+    return { berhasil: false, galat: "Prioritas kandidat tidak valid." };
+  }
+
+  const { punyaAkses } = await cekAksesPelamarProfil();
+  if (!punyaAkses) {
+    return { berhasil: false, galat: GALAT_TIDAK_BERHAK };
+  }
+
+  const admin = createClientAdmin();
+  const updateTable = admin.from("lamaran") as unknown as {
+    update: (v: Record<string, unknown>) => {
+      in: (
+        col: string,
+        vals: number[]
+      ) => Promise<{ error: { code?: string; message?: string } | null }>;
+    };
+  };
+
+  const { error } = await updateTable
+    .update({ prioritas, diperbarui_di: new Date().toISOString() })
+    .in("id", validIds);
+
+  if (error) {
+    if (error.code === "42703") {
+      return {
+        berhasil: false,
+        galat: "Kolom prioritas belum dimigrasi. Jalankan `supabase db push` terlebih dahulu.",
+      };
+    }
+    console.error("Gagal memperbarui prioritas kandidat:", error.message);
+    return { berhasil: false, galat: "Gagal memperbarui prioritas kandidat." };
+  }
+
+  revalidatePath("/rekrutmen/pelamar");
+  for (const id of validIds) {
+    revalidatePath(`/rekrutmen/pelamar/${id}`);
+  }
+
+  return {
+    berhasil: true,
+    pesan:
+      validIds.length === 1
+        ? "Prioritas kandidat diperbarui."
+        : `Prioritas ${validIds.length} kandidat diperbarui.`,
+  };
+}
+
+/**
+ * Ubah prioritas seorang kandidat.
+ */
+export async function ubahPrioritasLamaran(
+  id: number,
+  prioritas: PrioritasKandidat
+): Promise<HasilOperasiLamaran> {
+  return ubahBanyakPrioritasLamaran([id], prioritas);
 }

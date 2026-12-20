@@ -2,14 +2,22 @@
 
 /**
  * Kartu pelamar (lamaran lowongan kerja).
- * Mendukung mode seleksi opsional (checkbox) untuk bulk actions di halaman Pelamar.
+ * Mendukung:
+ * - Mode seleksi (checkbox) untuk bulk actions
+ * - Tombol bintang 1-klik untuk menandai kandidat sebagai Prioritas
+ * - Quick View CV langsung dari kartu via route handler aman
  */
 
 import Link from "next/link";
-import { ArrowRight, Briefcase } from "lucide-react";
+import { ArrowRight, Briefcase, Eye, Star } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { LABEL_STATUS_LAMARAN, KELAS_STATUS_LAMARAN } from "@/lib/status";
+import {
+  KELAS_STATUS_LAMARAN,
+  LABEL_STATUS_LAMARAN,
+  type PrioritasKandidat,
+} from "@/lib/status";
 import { formatTanggalSingkat } from "@/lib/tanggal";
 import type { BarisLamaran } from "@/lib/supabase/queries/lamaran";
 
@@ -17,12 +25,16 @@ interface KartuPelamarProps {
   pelamar: BarisLamaran[];
   selectedIds?: Set<number>;
   onToggleSelect?: (id: number) => void;
+  onQuickViewCv?: (item: BarisLamaran) => void;
+  onUbahPrioritas?: (id: number, prioritas: PrioritasKandidat) => void;
 }
 
 export function KartuPelamar({
   pelamar,
   selectedIds,
   onToggleSelect,
+  onQuickViewCv,
+  onUbahPrioritas,
 }: KartuPelamarProps) {
   if (pelamar.length === 0) {
     return (
@@ -40,6 +52,7 @@ export function KartuPelamar({
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {pelamar.map((item) => {
         const isChecked = selectedIds?.has(item.id) ?? false;
+        const adalahPrioritas = item.prioritas === "tinggi";
 
         return (
           <div
@@ -47,7 +60,9 @@ export function KartuPelamar({
             className={`group relative flex flex-col gap-3 rounded-xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md ${
               isChecked
                 ? "border-primary/60 bg-primary/[0.03]"
-                : "border-border/70"
+                : adalahPrioritas
+                  ? "border-amber-400/60 bg-amber-500/[0.02]"
+                  : "border-border/70"
             }`}
           >
             <div className="flex items-start justify-between gap-2">
@@ -67,36 +82,99 @@ export function KartuPelamar({
                     .join("")}
                 </div>
               </div>
-              <span
-                className={`inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium ${KELAS_STATUS_LAMARAN[item.status] ?? "bg-muted text-muted-foreground"}`}
-              >
-                {LABEL_STATUS_LAMARAN[item.status] ?? item.status}
-              </span>
+
+              <div className="flex items-center gap-1.5">
+                {onUbahPrioritas ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUbahPrioritas(
+                        item.id,
+                        adalahPrioritas ? "normal" : "tinggi"
+                      )
+                    }
+                    aria-label={
+                      adalahPrioritas
+                        ? `Hapus ${item.nama} dari prioritas`
+                        : `Tandai ${item.nama} sebagai prioritas`
+                    }
+                    aria-pressed={adalahPrioritas}
+                    title={
+                      adalahPrioritas
+                        ? "Kandidat Prioritas (klik untuk hapus)"
+                        : "Tandai sebagai Prioritas"
+                    }
+                    className={`inline-flex size-7 items-center justify-center rounded-full transition-colors ${
+                      adalahPrioritas
+                        ? "bg-amber-500/15 text-amber-500 hover:bg-amber-500/25"
+                        : "text-muted-foreground/60 hover:bg-muted hover:text-amber-500"
+                    }`}
+                  >
+                    <Star
+                      className={`size-4 ${adalahPrioritas ? "fill-amber-400 text-amber-500" : ""}`}
+                    />
+                  </button>
+                ) : (
+                  adalahPrioritas && (
+                    <span
+                      title="Kandidat Prioritas"
+                      className="inline-flex size-6 items-center justify-center rounded-full bg-amber-500/15"
+                    >
+                      <Star className="size-3.5 fill-amber-400 text-amber-500" />
+                    </span>
+                  )
+                )}
+
+                <span
+                  className={`inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium ${KELAS_STATUS_LAMARAN[item.status] ?? "bg-muted text-muted-foreground"}`}
+                >
+                  {LABEL_STATUS_LAMARAN[item.status] ?? item.status}
+                </span>
+              </div>
             </div>
 
             <Link
               href={`/rekrutmen/pelamar/${item.id}`}
-              className="flex flex-1 flex-col gap-3"
+              className="flex flex-1 flex-col gap-1"
             >
-              <div className="space-y-0.5">
-                <p className="truncate font-medium group-hover:text-primary transition-colors">
-                  {item.nama}
-                </p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {item.judulLowongan}
-                </p>
-                <p className="truncate text-xs text-muted-foreground/80">
-                  {item.email}
-                </p>
-              </div>
-
-              <div className="mt-auto flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
-                <span>{formatTanggalSingkat(item.dilamar_di)}</span>
-                <span className="inline-flex items-center gap-1 font-medium text-primary opacity-0 transition-opacity group-hover:opacity-100">
-                  Detail <ArrowRight className="size-3" />
-                </span>
-              </div>
+              <p className="truncate font-medium transition-colors group-hover:text-primary">
+                {item.nama}
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                {item.judulLowongan}
+              </p>
+              <p className="truncate text-xs text-muted-foreground/80">
+                {item.email}
+              </p>
             </Link>
+
+            <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
+              <span>{formatTanggalSingkat(item.dilamar_di)}</span>
+              <div className="flex items-center gap-1.5">
+                {onQuickViewCv && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="h-7 gap-1 px-2 text-[11px]"
+                    onClick={() => onQuickViewCv(item)}
+                  >
+                    <Eye className="size-3" />
+                    Lihat CV
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="h-7 gap-1 px-2 text-[11px] text-primary"
+                  nativeButton={false}
+                  render={<Link href={`/rekrutmen/pelamar/${item.id}`} />}
+                >
+                  Detail
+                  <ArrowRight className="size-3" />
+                </Button>
+              </div>
+            </div>
           </div>
         );
       })}

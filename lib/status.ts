@@ -52,3 +52,18 @@ export const KELAS_STATUS_LAMARAN: Record<string, string> = {
   diterima: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   ditolak: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
 };
+
+export const PRIORITAS_KANDIDAT = ["tinggi", "normal", "rendah"] as const;
+export type PrioritasKandidat = (typeof PRIORITAS_KANDIDAT)[number];
+
+export const LABEL_PRIORITAS_KANDIDAT: Record<PrioritasKandidat, string> = {
+  tinggi: "Prioritas Tinggi",
+  normal: "Normal",
+  rendah: "Rendah",
+};
+
+export const KELAS_PRIORITAS_KANDIDAT: Record<PrioritasKandidat, string> = {
+  tinggi: "bg-rose-500/12 text-rose-700 dark:text-rose-300",
+  normal: "bg-slate-500/10 text-slate-700 dark:text-slate-300",
+  rendah: "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400",
+};

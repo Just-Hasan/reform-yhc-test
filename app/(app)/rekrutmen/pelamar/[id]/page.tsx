@@ -10,11 +10,14 @@ import {
   Briefcase,
   CalendarClock,
   Download,
+  Eye,
   Mail,
   Phone,
   ShieldCheck,
+  Star,
 } from "lucide-react";
 
+import { AksiPrioritasLamaran } from "@/components/features/rekrutmen/aksi-prioritas-lamaran";
 import { AksiStatusLamaran } from "@/components/features/rekrutmen/aksi-status-lamaran";
 import { TombolWhatsappPelamar } from "@/components/features/rekrutmen/tombol-whatsapp-pelamar";
 import { Badge } from "@/components/ui/badge";
@@ -29,13 +32,13 @@ import {
 import { Separator } from "@/components/ui/separator";
 
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
-import {
-  ambilDetailLamaran,
-  buatTautanCv,
-} from "@/lib/supabase/queries/lamaran";
+import { ambilDetailLamaran } from "@/lib/supabase/queries/lamaran";
 import { ambilRiwayatWhatsappPelamar } from "@/lib/actions/whatsapp";
 import { formatTanggalWaktu } from "@/lib/tanggal";
-import { KELAS_STATUS_LAMARAN, LABEL_STATUS_LAMARAN } from "@/lib/status";
+import {
+  KELAS_STATUS_LAMARAN,
+  LABEL_STATUS_LAMARAN,
+} from "@/lib/status";
 
 interface HalamanDetailPelamarProps {
   params: Promise<{ id: string }>;
@@ -63,10 +66,13 @@ export default async function HalamanDetailPelamar({
     notFound();
   }
 
-  const [tautanCv, riwayatWa] = await Promise.all([
-    buatTautanCv(lamaran.path_cv),
-    ambilRiwayatWhatsappPelamar(lamaran.id),
-  ]);
+  const riwayatWa = await ambilRiwayatWhatsappPelamar(lamaran.id);
+  const urlPreviewCv = lamaran.path_cv
+    ? `/api/rekrutmen/pelamar/${lamaran.id}/cv`
+    : null;
+  const urlUnduhCv = lamaran.path_cv
+    ? `/api/rekrutmen/pelamar/${lamaran.id}/cv?unduh=1`
+    : null;
 
   return (
       <div className="space-y-6">
@@ -101,15 +107,27 @@ export default async function HalamanDetailPelamar({
                   </>
                 )}
               </p>
-              <span
-                className={`inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium ${KELAS_STATUS_LAMARAN[lamaran.status] ?? "bg-muted text-muted-foreground"}`}
-              >
-                {LABEL_STATUS_LAMARAN[lamaran.status] ?? lamaran.status}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium ${KELAS_STATUS_LAMARAN[lamaran.status] ?? "bg-muted text-muted-foreground"}`}
+                >
+                  {LABEL_STATUS_LAMARAN[lamaran.status] ?? lamaran.status}
+                </span>
+                {lamaran.prioritas === "tinggi" && (
+                  <span className="inline-flex h-5 items-center gap-1 rounded-full bg-amber-500/15 px-2 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                    <Star className="size-2.5 fill-amber-400 text-amber-500" />
+                    Prioritas
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <AksiPrioritasLamaran
+              id={lamaran.id}
+              prioritasAwal={lamaran.prioritas}
+            />
             <TombolWhatsappPelamar
               pelamar={{
                 id: lamaran.id,
@@ -119,12 +137,26 @@ export default async function HalamanDetailPelamar({
                 unitLowongan: lamaran.unitLowongan,
               }}
             />
-            {tautanCv && (
+            {urlPreviewCv && (
               <Button
+                variant="outline"
                 nativeButton={false}
                 render={
-                  <a href={tautanCv} target="_blank" rel="noopener noreferrer" />
+                  <a
+                    href={urlPreviewCv}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
                 }
+              >
+                <Eye />
+                Lihat CV
+              </Button>
+            )}
+            {urlUnduhCv && (
+              <Button
+                nativeButton={false}
+                render={<a href={urlUnduhCv} download />}
               >
                 <Download />
                 Unduh CV
@@ -188,10 +220,10 @@ export default async function HalamanDetailPelamar({
 
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground">Berkas CV</p>
-                {tautanCv ? (
+                {urlPreviewCv ? (
                   <p className="flex items-center gap-1.5 font-medium">
                     <ShieldCheck className="size-3.5 text-muted-foreground" />
-                    Tersimpan pada bucket privat
+                    Tersimpan pada bucket privat (akses terautentikasi tanpa cache publik)
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">

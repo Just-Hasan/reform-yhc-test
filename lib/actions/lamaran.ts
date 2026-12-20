@@ -9,6 +9,7 @@ import { createHash, randomBytes, randomUUID } from "crypto";
 import { createClientAdmin, type KlienAdmin } from "@/lib/supabase/admin";
 import { skemaLamaranInput } from "@/lib/schemas/lamaran";
 import { kirimEmailKonfirmasiLamaran } from "@/lib/email/notifikasi-lamaran";
+import { sebarkanNotifikasiLamaranBaru } from "@/lib/notifikasi/lamaran";
 
 /** Hasilkan kode lacak unik non-tebak seperti "YHC-8K4M-92PA". */
 function buatKodeLacak(): string {
@@ -367,6 +368,17 @@ export async function applyToJob(
       status_dari: null,
       status_ke: "baru",
     });
+
+    // Sebarkan notifikasi real-time in-app + Web Push minimal non-PII ke tim HCM/Super Admin
+    try {
+      await sebarkanNotifikasiLamaranBaru({
+        lamaranId,
+        lowonganId: lowongan.id,
+        judulLowongan: lowongan.judul,
+      });
+    } catch {
+      console.error("Pengiriman notifikasi lamaran baru gagal");
+    }
   }
 
   // 8. Email konfirmasi: kegagalan tidak boleh menggagalkan lamaran
