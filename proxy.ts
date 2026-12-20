@@ -8,7 +8,12 @@
 
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { gabungOpsiCookie } from "./supabase/helper/opsi-cookie";
+import {
+  apakahBatasSesiValid,
+  buatNilaiBatasSesi,
+  COOKIE_BATAS_SESI,
+  gabungOpsiCookie,
+} from "./supabase/helper/opsi-cookie";
 
 /**
  * Validasi environment variables.
@@ -118,7 +123,27 @@ export async function proxy(request: NextRequest) {
     const { data, error } = await supabase.auth.getClaims();
 
     if (!error && data?.claims?.sub) {
-      sudahLogin = true;
+      const batasSesiCookie = request.cookies.get(COOKIE_BATAS_SESI)?.value;
+      if (!batasSesiCookie) {
+        // Sesi eksisting sebelum aturan 24 jam dipasang: mulai hitung 24 jam sejak sekarang
+        supabaseResponse.cookies.set(
+          COOKIE_BATAS_SESI,
+          buatNilaiBatasSesi(),
+          gabungOpsiCookie()
+        );
+        sudahLogin = true;
+      } else if (apakahBatasSesiValid(batasSesiCookie)) {
+        sudahLogin = true;
+      } else {
+        // Batas absolut 24 jam telah habis: akhiri sesi secara bersih
+        await supabase.auth.signOut();
+        supabaseResponse.cookies.set(
+          COOKIE_BATAS_SESI,
+          "",
+          gabungOpsiCookie({ maxAge: 0 })
+        );
+        sudahLogin = false;
+      }
     } else if (error && error.name !== "AuthSessionMissingError") {
       console.warn("[Auth] getClaims error:", error.message);
     }

@@ -1,14 +1,24 @@
 "use client";
 
 /**
- * Daftar pelamar di sisi klien:
- * - Pencarian, filter status & lowongan, pengurutan (semua label Base UI Select rapi)
- * - Bulk actions: Ubah Status Massal (+ opsi kirim email), Unduh CV (.zip), dan Hapus Massal
+ * Daftar pelamar berbasis pencarian & paginasi server-side (Postgres `range` + GIN `pg_trgm`):
+ * - Filter: Status, Prioritas Kandidat, Lowongan, Urutkan (termasuk Prioritas Tertinggi), & Search debounced
+ * - Quick View CV langsung dari kartu pelamar
+ * - Banner "Ada lamaran baru masuk" via bus Realtime agar paginasi tidak meloncat / race-condition
+ * - Bulk actions: WhatsApp, Ubah Status (+ email), Ubah Prioritas, Unduh CV (.zip), & Hapus Massal
  */
 
-import { useCallback, useMemo, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { useRouter } from "next/navigation";
 import {
+  BellRing,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -18,11 +28,13 @@ import {
   MessageCircle,
   RefreshCw,
   Search,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { DialogPreviewCv } from "./dialog-preview-cv";
 import { DialogWhatsappPelamar } from "./dialog-whatsapp-pelamar";
 import { KartuPelamar } from "./kartu-pelamar";
 import { Button } from "@/components/ui/button";
@@ -45,17 +57,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { LABEL_STATUS_LAMARAN } from "@/lib/status";
+import {
+  LABEL_STATUS_LAMARAN,
+  type PrioritasKandidat,
+} from "@/lib/status";
 import {
   hapusBanyakLamaran,
+  ubahBanyakPrioritasLamaran,
   ubahBanyakStatusLamaran,
+  ubahPrioritasLamaran,
 } from "@/lib/actions/lamaran-hcm";
-import type { BarisLamaran } from "@/lib/supabase/queries/lamaran";
+import { langgananEventNotifikasi } from "@/lib/notifikasi/bus-klien";
+import type {
+  BarisLamaran,
+  UrutanLamaran,
+} from "@/lib/supabase/queries/lamaran";
 
-const UKURAN_HALAMAN = 12;
+const UKURAN_HALAMAN_DEFAULT = 12;
 
-const LABEL_URUT: Record<string, string> = {
+const LABEL_URUT: Record<UrutanLamaran, string> = {
   terbaru: "Terbaru",
+  prioritas_desc: "Prioritas Dulu",
   terlama: "Terlama",
   nama_asc: "Nama A–Z",
   nama_desc: "Nama Z–A",
@@ -69,24 +91,61 @@ const STATUS_DEFAULT_EMAIL = new Set([
 ]);
 
 interface DaftarPelamarKlienProps {
-  lamaran: BarisLamaran[];
+  lamaranAwal: BarisLamaran[];
+  totalAwal: number;
+  totalHalamanAwal: number;
+  ukuranHalaman?: number;
   daftarLowongan: { id: number; judul: string }[];
+  onTotalBerubah?: (totalBaru: number) => void;
+}
+
+interface ResponDaftarPelamar {
+  lamaran: BarisLamaran[];
+  total: number;
+  halaman: number;
+  ukuranHalaman: number;
+  totalHalaman: number;
+  galat?: string;
 }
 
 export function DaftarPelamarKlien({
-  lamaran,
+  lamaranAwal,
+  totalAwal,
+  totalHalamanAwal,
+  ukuranHalaman = UKURAN_HALAMAN_DEFAULT,
   daftarLowongan,
+  onTotalBerubah,
 }: DaftarPelamarKlienProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const [pencarian, setPencarian] = useState("");
+  // State data halaman aktif dari Postgres
+  const [dataHalaman, setDataHalaman] = useState<BarisLamaran[]>(lamaranAwal);
+  const [totalData, setTotalData] = useState<number>(totalAwal);
+  const [totalHalaman, setTotalHalaman] = useState<number>(
+    Math.max(1, totalHalamanAwal)
+  );
+  const [sedangMuat, setSedangMuat] = useState(false);
+
+  // State filter & paginasi
+  const [pencarianInput, setPencarianInput] = useState("");
+  const [pencarianAktif, setPencarianAktif] = useState("");
   const [status, setStatus] = useState("semua");
+  const [prioritas, setPrioritas] = useState("semua");
   const [lowonganId, setLowonganId] = useState("semua");
-  const [urut, setUrut] = useState("terbaru");
+  const [urut, setUrut] = useState<UrutanLamaran>("terbaru");
   const [halaman, setHalaman] = useState(1);
 
-  // Selection state
+  // Banner anti race-condition saat lamaran baru masuk via Realtime
+  const [jumlahBaruMasuk, setJumlahBaruMasuk] = useState(0);
+  const dedupeBaruRef = useRef<Set<string>>(new Set());
+
+  // Quick View CV
+  const [previewCvPelamar, setPreviewCvPelamar] = useState<BarisLamaran | null>(
+    null
+  );
+
+  // Selection state (halaman aktif)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [sedangUnduhZip, setSedangUnduhZip] = useState(false);
 
@@ -103,11 +162,10 @@ export function DaftarPelamarKlien({
   const [bulkWaOpen, setBulkWaOpen] = useState(false);
 
   const pelamarTerpilih = useMemo(
-    () => lamaran.filter((item) => selectedIds.has(item.id)),
-    [lamaran, selectedIds]
+    () => dataHalaman.filter((item) => selectedIds.has(item.id)),
+    [dataHalaman, selectedIds]
   );
 
-  // Peta judul lowongan untuk label SelectValue
   const petaLowongan = useMemo(() => {
     const map = new Map<string, string>();
     for (const l of daftarLowongan) {
@@ -116,62 +174,124 @@ export function DaftarPelamarKlien({
     return map;
   }, [daftarLowongan]);
 
-  const hasilFilter = useMemo(() => {
-    const kata = pencarian.trim().toLowerCase();
+  // Debounce input pencarian (300ms) sebelum query ke Postgres
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = pencarianInput.trim();
+      setPencarianAktif((prev) => {
+        if (prev !== trimmed) {
+          setHalaman(1);
+        }
+        return trimmed;
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [pencarianInput]);
 
-    const filtered = lamaran.filter((item) => {
-      if (status !== "semua" && item.status !== status) return false;
-      if (lowonganId !== "semua" && String(item.lowongan_id) !== lowonganId) {
-        return false;
-      }
-      if (
-        kata &&
-        !item.nama.toLowerCase().includes(kata) &&
-        !item.email.toLowerCase().includes(kata) &&
-        !item.judulLowongan.toLowerCase().includes(kata)
-      ) {
-        return false;
-      }
-      return true;
-    });
+  // Fetch server-side terpaginasi dari Postgres (/api/rekrutmen/pelamar)
+  const abortRef = useRef<AbortController | null>(null);
+  const sudahMountRef = useRef(false);
 
-    return [...filtered].sort((a, b) => {
-      switch (urut) {
-        case "terlama":
-          return a.dilamar_di.localeCompare(b.dilamar_di);
-        case "nama_asc":
-          return a.nama.localeCompare(b.nama, "id");
-        case "nama_desc":
-          return b.nama.localeCompare(a.nama, "id");
-        case "terbaru":
-        default:
-          return b.dilamar_di.localeCompare(a.dilamar_di);
-      }
-    });
-  }, [lamaran, pencarian, status, lowonganId, urut]);
+  const muatHalaman = useCallback(
+    async (opsi?: { halamanOverride?: number }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-  const totalHalaman = Math.max(
-    1,
-    Math.ceil(hasilFilter.length / UKURAN_HALAMAN)
+      const halTarget = opsi?.halamanOverride ?? halaman;
+      const params = new URLSearchParams();
+      params.set("halaman", String(halTarget));
+      params.set("ukuran", String(ukuranHalaman));
+      params.set("urut", urut);
+      if (status !== "semua") params.set("status", status);
+      if (prioritas !== "semua") params.set("prioritas", prioritas);
+      if (lowonganId !== "semua") params.set("lowonganId", lowonganId);
+      if (pencarianAktif) params.set("q", pencarianAktif);
+
+      setSedangMuat(true);
+      try {
+        const res = await fetch(`/api/rekrutmen/pelamar?${params.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const data = (await res.json()) as ResponDaftarPelamar;
+        if (!res.ok) {
+          toast.error(data.galat ?? "Gagal memuat daftar pelamar.");
+          return;
+        }
+        setDataHalaman(data.lamaran);
+        setTotalData(data.total);
+        setTotalHalaman(Math.max(1, data.totalHalaman));
+        setSelectedIds(new Set());
+        if (!pencarianAktif && status === "semua" && prioritas === "semua" && lowonganId === "semua") {
+          onTotalBerubah?.(data.total);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        toast.error("Gagal menghubungi server saat memuat pelamar.");
+      } finally {
+        if (abortRef.current === controller) {
+          setSedangMuat(false);
+        }
+      }
+    },
+    [
+      halaman,
+      ukuranHalaman,
+      urut,
+      status,
+      prioritas,
+      lowonganId,
+      pencarianAktif,
+      onTotalBerubah,
+    ]
   );
-  const halamanAman = Math.min(halaman, totalHalaman);
-  const dataHalaman = hasilFilter.slice(
-    (halamanAman - 1) * UKURAN_HALAMAN,
-    halamanAman * UKURAN_HALAMAN
-  );
+
+  // Trigger query server setiap kali filter/search/halaman/urut berubah (skip render awal karena sudah dari SSR)
+  useEffect(() => {
+    if (!sudahMountRef.current) {
+      sudahMountRef.current = true;
+      return;
+    }
+    void muatHalaman();
+  }, [muatHalaman]);
+
+  // Dengarkan sinyal `lamaran_baru` dari Lonceng Realtime -> tampilkan banner tanpa menggeser halaman
+  useEffect(() => {
+    return langgananEventNotifikasi((ev) => {
+      if (ev.tipe !== "lamaran_baru") return;
+      if (dedupeBaruRef.current.has(ev.dedupeKey)) return;
+      dedupeBaruRef.current.add(ev.dedupeKey);
+      setJumlahBaruMasuk((n) => n + 1);
+    });
+  }, []);
 
   const adaFilterAktif =
-    pencarian.trim().length > 0 ||
+    pencarianInput.trim().length > 0 ||
     status !== "semua" ||
+    prioritas !== "semua" ||
     lowonganId !== "semua" ||
     urut !== "terbaru";
 
   const handleReset = () => {
-    setPencarian("");
+    setPencarianInput("");
+    setPencarianAktif("");
     setStatus("semua");
+    setPrioritas("semua");
     setLowonganId("semua");
     setUrut("terbaru");
     setHalaman(1);
+  };
+
+  const handleMuatLamaranBaru = () => {
+    setJumlahBaruMasuk(0);
+    dedupeBaruRef.current.clear();
+    if (halaman !== 1) {
+      setHalaman(1);
+    } else {
+      void muatHalaman({ halamanOverride: 1 });
+    }
+    router.refresh();
   };
 
   const toggleSelect = useCallback((id: number) => {
@@ -199,8 +319,56 @@ export function DaftarPelamarKlien({
     });
   };
 
-  const pilihSemuaHasilFilter = () => {
-    setSelectedIds(new Set(hasilFilter.map((item) => item.id)));
+  // Ubah prioritas 1 kandidat langsung dari kartu (optimistik)
+  const handleUbahPrioritasSatu = useCallback(
+    (id: number, prioritasBaru: PrioritasKandidat) => {
+      let lama: PrioritasKandidat = "normal";
+      setDataHalaman((prev) =>
+        prev.map((item) => {
+          if (item.id === id) {
+            lama = item.prioritas;
+            return { ...item, prioritas: prioritasBaru };
+          }
+          return item;
+        })
+      );
+
+      startTransition(async () => {
+        const res = await ubahPrioritasLamaran(id, prioritasBaru);
+        if (!res.berhasil) {
+          setDataHalaman((prev) =>
+            prev.map((item) =>
+              item.id === id ? { ...item, prioritas: lama } : item
+            )
+          );
+          toast.error(res.galat);
+          return;
+        }
+        toast.success(
+          prioritasBaru === "tinggi"
+            ? "Kandidat ditandai sebagai Prioritas."
+            : "Tanda prioritas kandidat dihapus."
+        );
+      });
+    },
+    []
+  );
+
+  // Ubah prioritas massal
+  const handleUbahPrioritasMassal = (prioritasBaru: PrioritasKandidat) => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+
+    startTransition(async () => {
+      const res = await ubahBanyakPrioritasLamaran(ids, prioritasBaru);
+      if (!res.berhasil) {
+        toast.error(res.galat);
+        return;
+      }
+      toast.success(res.pesan ?? "Prioritas kandidat diperbarui.");
+      setSelectedIds(new Set());
+      void muatHalaman();
+    });
   };
 
   // Bulk Unduh CV (.zip)
@@ -268,6 +436,7 @@ export function DaftarPelamarKlien({
       setBulkStatusOpen(false);
       setCatatanStatus("");
       setSelectedIds(new Set());
+      void muatHalaman();
       router.refresh();
     });
   };
@@ -288,33 +457,52 @@ export function DaftarPelamarKlien({
       toast.success(res.pesan ?? `${ids.length} pelamar dihapus.`);
       setBulkHapusOpen(false);
       setSelectedIds(new Set());
+      void muatHalaman();
       router.refresh();
     });
   };
 
+  const awalTampil = totalData === 0 ? 0 : (halaman - 1) * ukuranHalaman + 1;
+  const akhirTampil = Math.min(totalData, (halaman - 1) * ukuranHalaman + dataHalaman.length);
+
   return (
     <div className="space-y-4">
+      {/* Banner Real-Time Anti Race-Condition Paginasi */}
+      {jumlahBaruMasuk > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm">
+          <div className="flex items-center gap-2 font-medium text-primary">
+            <BellRing className="size-4 shrink-0" />
+            <span>
+              Ada {jumlahBaruMasuk} lamaran baru masuk. Daftar saat ini tidak
+              digeser agar halaman yang sedang dibaca tetap stabil.
+            </span>
+          </div>
+          <Button size="sm" onClick={handleMuatLamaranBaru}>
+            <RefreshCw className="mr-1.5 size-3.5" />
+            Muat Ulang Daftar
+          </Button>
+        </div>
+      )}
+
       {/* Bar Filter & Urutkan */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      <div className="flex flex-col gap-3">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
-            placeholder="Cari nama, email, atau posisi..."
-            value={pencarian}
-            onChange={(event) => {
-              setPencarian(event.target.value);
-              setHalaman(1);
-            }}
+            placeholder="Cari nama, email, atau nomor telepon pelamar..."
+            value={pencarianInput}
+            onChange={(event) => setPencarianInput(event.target.value)}
             className="px-9"
           />
-          {pencarian && (
+          {pencarianInput && (
             <Button
               variant="ghost"
               size="icon-sm"
               className="absolute right-1 top-1/2 size-6 -translate-y-1/2"
               onClick={() => {
-                setPencarian("");
+                setPencarianInput("");
+                setPencarianAktif("");
                 setHalaman(1);
               }}
             >
@@ -333,7 +521,7 @@ export function DaftarPelamarKlien({
               setHalaman(1);
             }}
           >
-            <SelectTrigger className="w-[165px]">
+            <SelectTrigger className="w-[155px]">
               <SelectValue>
                 {(val: string | null) =>
                   !val || val === "semua"
@@ -352,6 +540,30 @@ export function DaftarPelamarKlien({
             </SelectContent>
           </Select>
 
+          {/* Filter Prioritas (1-klik bintang) */}
+          <Button
+            type="button"
+            variant={prioritas === "tinggi" ? "secondary" : "outline"}
+            size="sm"
+            aria-pressed={prioritas === "tinggi"}
+            onClick={() => {
+              setPrioritas((prev) => (prev === "tinggi" ? "semua" : "tinggi"));
+              setHalaman(1);
+            }}
+            className={
+              prioritas === "tinggi"
+                ? "h-9 border border-amber-400/60 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                : "h-9"
+            }
+          >
+            <Star
+              className={`mr-1.5 size-3.5 ${
+                prioritas === "tinggi" ? "fill-amber-400 text-amber-500" : ""
+              }`}
+            />
+            Prioritas
+          </Button>
+
           {/* Filter Lowongan */}
           <Select
             value={lowonganId}
@@ -361,7 +573,7 @@ export function DaftarPelamarKlien({
               setHalaman(1);
             }}
           >
-            <SelectTrigger className="w-[210px]">
+            <SelectTrigger className="w-[200px]">
               <SelectValue>
                 {(val: string | null) =>
                   !val || val === "semua"
@@ -385,14 +597,14 @@ export function DaftarPelamarKlien({
             value={urut}
             onValueChange={(nilai) => {
               if (!nilai) return;
-              setUrut(nilai);
+              setUrut(nilai as UrutanLamaran);
               setHalaman(1);
             }}
           >
-            <SelectTrigger className="w-[140px]">
+            <SelectTrigger className="w-[165px]">
               <SelectValue>
                 {(val: string | null) =>
-                  val ? (LABEL_URUT[val] ?? val) : "Terbaru"
+                  val ? (LABEL_URUT[val as UrutanLamaran] ?? val) : "Terbaru"
                 }
               </SelectValue>
             </SelectTrigger>
@@ -417,41 +629,69 @@ export function DaftarPelamarKlien({
               Reset
             </Button>
           )}
+
+          {sedangMuat && (
+            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" />
+              Memuat...
+            </span>
+          )}
         </div>
       </div>
 
       {/* Bulk Action Bar */}
-      {hasilFilter.length > 0 && (
+      {dataHalaman.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex cursor-pointer items-center gap-2 select-none">
-              <Checkbox
-                checked={semuaHalamanTerpilih}
-                onCheckedChange={togglePilihHalaman}
-                aria-label="Pilih semua pelamar di halaman ini"
-              />
-              <span className="text-muted-foreground">
-                {selectedIds.size > 0
-                  ? `${selectedIds.size} pelamar dipilih`
-                  : `Pilih halaman ini (${dataHalaman.length})`}
-              </span>
-            </label>
-
-            {semuaHalamanTerpilih &&
-              hasilFilter.length > dataHalaman.length &&
-              selectedIds.size < hasilFilter.length && (
-                <button
-                  type="button"
-                  onClick={pilihSemuaHasilFilter}
-                  className="text-xs font-medium text-primary hover:underline"
-                >
-                  Pilih semua {hasilFilter.length} hasil filter
-                </button>
-              )}
-          </div>
+          <label className="flex cursor-pointer items-center gap-2 select-none">
+            <Checkbox
+              checked={semuaHalamanTerpilih}
+              onCheckedChange={togglePilihHalaman}
+              aria-label="Pilih semua pelamar di halaman ini"
+            />
+            <span className="text-muted-foreground">
+              {selectedIds.size > 0
+                ? `${selectedIds.size} pelamar dipilih`
+                : `Pilih halaman ini (${dataHalaman.length})`}
+            </span>
+          </label>
 
           {selectedIds.size > 0 && (
             <div className="flex flex-wrap items-center gap-2">
+              {(() => {
+                const semuaSudahPrioritas =
+                  pelamarTerpilih.length > 0 &&
+                  pelamarTerpilih.every((p) => p.prioritas === "tinggi");
+                return (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isPending}
+                    onClick={() =>
+                      handleUbahPrioritasMassal(
+                        semuaSudahPrioritas ? "normal" : "tinggi"
+                      )
+                    }
+                    className={
+                      semuaSudahPrioritas
+                        ? ""
+                        : "border-amber-400/60 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                    }
+                  >
+                    <Star
+                      className={`mr-1.5 size-3.5 ${
+                        semuaSudahPrioritas
+                          ? ""
+                          : "fill-amber-400 text-amber-500"
+                      }`}
+                    />
+                    {semuaSudahPrioritas
+                      ? "Hapus Prioritas"
+                      : "Tandai Prioritas"}
+                  </Button>
+                );
+              })()}
+
               <Button
                 variant="outline"
                 size="sm"
@@ -518,23 +758,25 @@ export function DaftarPelamarKlien({
           <div className="space-y-1">
             <p className="font-medium">Tidak ada pelamar</p>
             <p className="text-sm text-muted-foreground">
-              {lamaran.length === 0
+              {!adaFilterAktif
                 ? "Lamaran yang masuk akan tampil di sini."
-                : "Tidak ada pelamar yang cocok dengan filter."}
+                : "Tidak ada pelamar yang cocok dengan pencarian atau filter."}
             </p>
           </div>
         </div>
       ) : (
-        <>
+        <div className={sedangMuat ? "opacity-60 transition-opacity" : ""}>
           <KartuPelamar
             pelamar={dataHalaman}
             selectedIds={selectedIds}
             onToggleSelect={toggleSelect}
+            onQuickViewCv={(item) => setPreviewCvPelamar(item)}
+            onUbahPrioritas={handleUbahPrioritasSatu}
           />
 
-          <div className="flex items-center justify-between gap-4">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
-              Menampilkan {dataHalaman.length} dari {hasilFilter.length} pelamar
+              Menampilkan {awalTampil}–{akhirTampil} dari {totalData} pelamar
             </p>
             {totalHalaman > 1 && (
               <div className="flex items-center gap-2">
@@ -542,13 +784,13 @@ export function DaftarPelamarKlien({
                   variant="outline"
                   size="sm"
                   onClick={() => setHalaman((h) => Math.max(1, h - 1))}
-                  disabled={halamanAman <= 1}
+                  disabled={halaman <= 1 || sedangMuat}
                 >
                   <ChevronLeft />
                   Sebelumnya
                 </Button>
-                <span className="text-xs text-muted-foreground">
-                  {halamanAman} / {totalHalaman}
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  Hal. {halaman} / {totalHalaman}
                 </span>
                 <Button
                   variant="outline"
@@ -556,7 +798,7 @@ export function DaftarPelamarKlien({
                   onClick={() =>
                     setHalaman((h) => Math.min(totalHalaman, h + 1))
                   }
-                  disabled={halamanAman >= totalHalaman}
+                  disabled={halaman >= totalHalaman || sedangMuat}
                 >
                   Berikutnya
                   <ChevronRight />
@@ -564,16 +806,22 @@ export function DaftarPelamarKlien({
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
+
+      {/* Dialog Quick View CV */}
+      <DialogPreviewCv
+        pelamar={previewCvPelamar}
+        onOpenChange={(open) => {
+          if (!open) setPreviewCvPelamar(null);
+        }}
+      />
 
       {/* Dialog Bulk Ubah Status */}
       <Dialog open={bulkStatusOpen} onOpenChange={setBulkStatusOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              Ubah Status {selectedIds.size} Pelamar
-            </DialogTitle>
+            <DialogTitle>Ubah Status {selectedIds.size} Pelamar</DialogTitle>
             <DialogDescription>
               Perbarui tahap proses rekrutmen untuk semua kandidat terpilih
               secara bersamaan.
@@ -609,7 +857,9 @@ export function DaftarPelamarKlien({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="bulk-catatan">Catatan untuk Kandidat (Opsional)</Label>
+              <Label htmlFor="bulk-catatan">
+                Catatan untuk Kandidat (Opsional)
+              </Label>
               <Textarea
                 id="bulk-catatan"
                 rows={3}
@@ -690,12 +940,16 @@ export function DaftarPelamarKlien({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
       {/* Dialog Bulk WhatsApp */}
       <DialogWhatsappPelamar
         open={bulkWaOpen}
         onOpenChange={setBulkWaOpen}
         pelamar={pelamarTerpilih}
-        onSelesaiKirim={() => router.refresh()}
+        onSelesaiKirim={() => {
+          void muatHalaman();
+          router.refresh();
+        }}
       />
     </div>
   );

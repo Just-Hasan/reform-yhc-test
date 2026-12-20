@@ -1,65 +1,93 @@
-// Service Worker for Re:Track Push Notifications
+// Service Worker untuk Re:Form Push Notifications
+// - Mencegah notifikasi OS ganda saat tab Re:Form sedang terbuka & aktif (Realtime in-app sudah menangani)
+// - Mendukung dedupe `tag`, payload minimal non-PII, dan navigasi klik yang aman
 
-// Handle push events
 self.addEventListener("push", function (event) {
-  if (event.data) {
-    var data = event.data.json();
-    var options = {
-      body: data.body,
-      icon: data.icon || "/icon.svg",
-      badge: "/icon.svg",
-      vibrate: [100, 50, 100],
-      data: {
-        url: data.url || null,
-        dateOfArrival: Date.now()
-      },
-      requireInteraction: data.requireInteraction || false,
-      tag: data.tag
-    };
+  if (!event.data) return;
 
-    event.waitUntil(
-      self.registration.showNotification(data.title, options)
-    );
-  }
-});
-
-// Handle notification click
-self.addEventListener("notificationclick", function (event) {
-  event.notification.close();
-
-  // Jika payload tidak punya url, cukup tutup notifikasi
-  // Jangan paksa pindah halaman
-  var url = event.notification.data && event.notification.data.url;
-
-  if (!url) {
-    // Tidak ada URL, selesai saja
+  var data;
+  try {
+    data = event.data.json();
+  } catch {
     return;
   }
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (clientList) {
-      // Check if there's already a window open
-      for (var i = 0; i < clientList.length; i++) {
-        var client = clientList[i];
-        if (client.url.includes(self.location.origin) && "focus" in client) {
-          client.navigate(url);
-          return client.focus();
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then(function (clientList) {
+        var adaTabAktifTerlihat = false;
+
+        for (var i = 0; i < clientList.length; i++) {
+          var client = clientList[i];
+          if (
+            client.url &&
+            client.url.indexOf(self.location.origin) === 0 &&
+            client.visibilityState === "visible"
+          ) {
+            adaTabAktifTerlihat = true;
+            break;
+          }
         }
-      }
-      // If no window is open, open a new one
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(url);
-      }
-    })
+
+        // Jika tab aplikasi sedang terbuka dan terlihat, jangan munculkan popup OS ganda
+        // (Lonceng Realtime in-app sudah menjadi sumber kebenaran badge & toast).
+        if (adaTabAktifTerlihat && data.dedupeKey) {
+          return;
+        }
+
+        var options = {
+          body: data.body || "Ada pembaruan baru di Re:Form.",
+          icon: data.icon || "/reform-192.png",
+          badge: "/reform-192.png",
+          vibrate: [100, 50, 100],
+          data: {
+            url: data.url || null,
+            dateOfArrival: Date.now(),
+          },
+          requireInteraction: Boolean(data.requireInteraction),
+          tag: data.tag || data.dedupeKey || undefined,
+          renotify: false,
+        };
+
+        return self.registration.showNotification(
+          data.title || "Re:Form",
+          options
+        );
+      })
   );
 });
 
-// Install event - skip waiting
+self.addEventListener("notificationclick", function (event) {
+  event.notification.close();
+
+  var url = event.notification.data && event.notification.data.url;
+  if (!url) return;
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then(function (clientList) {
+        for (var i = 0; i < clientList.length; i++) {
+          var client = clientList[i];
+          if (client.url.includes(self.location.origin) && "focus" in client) {
+            if ("navigate" in client) {
+              client.navigate(url);
+            }
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(url);
+        }
+      })
+  );
+});
+
 self.addEventListener("install", function () {
   self.skipWaiting();
 });
 
-// Activate event - claim clients
 self.addEventListener("activate", function (event) {
   event.waitUntil(self.clients.claim());
 });

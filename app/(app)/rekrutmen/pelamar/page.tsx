@@ -30,8 +30,10 @@ async function KontenPelamar({
     redirect("/beranda");
   }
 
+  const UKURAN_HALAMAN = 12;
+
   const [daftar, metrik, opsiLowongan] = await Promise.all([
-    ambilDaftarLamaran({ ukuranHalaman: 500 }),
+    ambilDaftarLamaran({ halaman: 1, ukuranHalaman: UKURAN_HALAMAN }),
     ambilMetrikRekrutmen(),
     ambilOpsiLowongan(),
   ]);
@@ -54,7 +56,10 @@ async function KontenPelamar({
   return (
     <TabsPelamar
       tabAwal={tabAwal}
-      lamaran={daftar.lamaran}
+      lamaranAwal={daftar.lamaran}
+      totalAwal={daftar.total}
+      totalHalamanAwal={daftar.totalHalaman}
+      ukuranHalaman={UKURAN_HALAMAN}
       daftarLowongan={daftarLowongan}
       metrik={metrik}
     />

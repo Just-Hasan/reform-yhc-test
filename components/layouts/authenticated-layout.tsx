@@ -8,6 +8,7 @@
 import { SidebarNavigasi } from "./sidebar-navigasi";
 import { SidebarTrigger, SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/shared/theme/theme-toggle";
+import { LoncengNotifikasi } from "@/components/features/notifikasi/lonceng-notifikasi";
 
 interface Profil {
   id: string;
@@ -32,12 +33,17 @@ export default function AuthenticatedLayout({
     <SidebarProvider defaultOpen={defaultOpen}>
       <SidebarNavigasi profil={profil} />
       <SidebarInset>
-        <header className="flex h-12 items-center justify-between gap-2 border-b px-4 md:hidden">
+        <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-2 border-b bg-background/85 px-4 backdrop-blur-sm">
           <div className="flex items-center gap-2">
             <SidebarTrigger />
-            <span className="text-sm font-semibold tracking-tight">Re:Form</span>
+            <span className="text-sm font-semibold tracking-tight md:hidden">
+              Re:Form
+            </span>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-1.5">
+            <LoncengNotifikasi userId={profil?.id} />
+            <ThemeToggle className="md:hidden" />
+          </div>
         </header>
         <div className="w-full p-6 md:p-8">{children}</div>
       </SidebarInset>

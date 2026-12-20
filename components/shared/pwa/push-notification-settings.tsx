@@ -23,39 +23,41 @@ interface PushSubscription {
 }
 
 export function PushNotificationSettings() {
-  const [isSupported, setIsSupported] = useState(false);
-  const [subscription, setSubscription] = useState<PushSubscription | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSubscribing, setIsSubscribing] = useState(false);
-
-  useEffect(() => {
-    if (
+  const [isSupported] = useState(
+    () =>
       typeof window !== "undefined" &&
       "serviceWorker" in navigator &&
       "PushManager" in window
-    ) {
-      setIsSupported(true);
-      checkExistingSubscription();
-    } else {
-      setIsLoading(false);
-    }
-  }, []);
+  );
+  const [subscription, setSubscription] = useState<PushSubscription | null>(null);
+  const [isLoading, setIsLoading] = useState(isSupported);
+  const [isSubscribing, setIsSubscribing] = useState(false);
 
-  async function checkExistingSubscription() {
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const existingSub = await registration.pushManager.getSubscription();
+  useEffect(() => {
+    if (!isSupported) return;
+    let aktif = true;
 
-      if (existingSub) {
-        const sub = existingSub.toJSON() as PushSubscription;
-        setSubscription(sub);
+    async function checkExistingSubscription() {
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        const existingSub = await registration.pushManager.getSubscription();
+
+        if (aktif && existingSub) {
+          const sub = existingSub.toJSON() as PushSubscription;
+          setSubscription(sub);
+        }
+      } catch (err) {
+        console.error("Error checking subscription:", err);
+      } finally {
+        if (aktif) setIsLoading(false);
       }
-    } catch (err) {
-      console.error("Error checking subscription:", err);
-    } finally {
-      setIsLoading(false);
     }
-  }
+
+    void checkExistingSubscription();
+    return () => {
+      aktif = false;
+    };
+  }, [isSupported]);
 
   async function subscribe() {
     setIsSubscribing(true);
@@ -81,8 +83,23 @@ export function PushNotificationSettings() {
       // Convert VAPID key
       const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
 
-      // Subscribe
+      // Subscribe (jika ada langganan lama dengan VAPID key berbeda / rotasi key, cabut dulu)
       const registration = await navigator.serviceWorker.ready;
+      const existingSub = await registration.pushManager.getSubscription();
+      if (existingSub) {
+        const oldKey = existingSub.options?.applicationServerKey
+          ? new Uint8Array(existingSub.options.applicationServerKey)
+          : null;
+        const kunciSama =
+          oldKey &&
+          oldKey.length === applicationServerKey.length &&
+          oldKey.every((b, idx) => b === applicationServerKey[idx]);
+        if (!kunciSama) {
+          await existingSub.unsubscribe().catch(() => {});
+          await hapusPushSubscription(existingSub.endpoint).catch(() => {});
+        }
+      }
+
       const newSub = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: applicationServerKey as unknown as BufferSource,
