@@ -312,7 +312,7 @@ export async function applyToJob(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // 7. Simpan lamaran beserta kode_lacak unik (fallback aman jika migrasi belum dijalankan)
+  // 7. Simpan lamaran beserta status awal 'baru' & kode_lacak unik
   const kodeLacak = buatKodeLacak();
   let insertResult = await (supabase as any)
     .from("lamaran")
@@ -324,6 +324,7 @@ export async function applyToJob(
       path_cv: cvPath,
       persetujuan_data_di: new Date().toISOString(),
       ip_hash: ipHash,
+      status: "baru",
       kode_lacak: kodeLacak,
     })
     .select("id")
@@ -340,6 +341,7 @@ export async function applyToJob(
         path_cv: cvPath,
         persetujuan_data_di: new Date().toISOString(),
         ip_hash: ipHash,
+        status: "baru",
       })
       .select("id")
       .single();
