@@ -16,6 +16,8 @@ const WINDOW_EVENT = "reform:notifikasi-event";
 export type EventBusNotifikasi =
   | { tipe: "baca_satu"; id: string; dibacaPada: string }
   | { tipe: "baca_semua"; dibacaPada: string }
+  | { tipe: "hapus_satu"; id: string }
+  | { tipe: "hapus_semua" }
   | { tipe: "lamaran_baru"; lamaranId?: number; dedupeKey: string };
 
 export function kirimEventNotifikasi(event: EventBusNotifikasi): void {

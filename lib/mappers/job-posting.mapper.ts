@@ -10,6 +10,7 @@ import type {
   StatusLowongan,
   JobPostingInput,
 } from "@/lib/schemas/rekrutmen";
+import { STATUS_REKRUTMEN } from "@/lib/rekrutmen/tahapan";
 
 // =====================================================
 // Domain Types
@@ -34,6 +35,7 @@ export interface JobPostingDomain {
   jumlahPosisi: number;
   tanggalTerbit: string | null;
   berakhirPada: string | null;
+  tahapanAktif: string[];
   dibuatOleh: string | null;
   dibuatDi: string;
   diperbaruiDi: string;
@@ -63,6 +65,7 @@ export interface JobPostingDbRow {
   jumlah_posisi: number;
   tanggal_terbit: string | null;
   berakhir_pada: string | null;
+  tahapan_aktif?: string[] | null;
   dibuat_oleh: string | null;
   dibuat_di: string;
   diperbarui_di: string;
@@ -96,6 +99,10 @@ export function dbRowToDomain(row: JobPostingDbRow): JobPostingDomain {
     jumlahPosisi: row.jumlah_posisi,
     tanggalTerbit: row.tanggal_terbit,
     berakhirPada: row.berakhir_pada,
+    tahapanAktif:
+      Array.isArray(row.tahapan_aktif) && row.tahapan_aktif.length > 0
+        ? row.tahapan_aktif
+        : [...STATUS_REKRUTMEN],
     dibuatOleh: row.dibuat_oleh,
     dibuatDi: row.dibuat_di,
     diperbaruiDi: row.diperbarui_di,
@@ -128,6 +135,10 @@ export function domainToDbInsert(
     tanggal_requisisi_disetujui: domain.tanggalRequisisiDisetujui ?? null,
     jumlah_posisi: domain.jumlahPosisi ?? 1,
     berakhir_pada: domain.berakhirPada ?? null,
+    tahapan_aktif:
+      domain.tahapanAktif && domain.tahapanAktif.length > 0
+        ? domain.tahapanAktif
+        : [...STATUS_REKRUTMEN],
     dibuat_oleh: dibuatOleh,
   };
 }
@@ -154,6 +165,7 @@ export function domainToDbUpdate(
   if (domain.tanggalRequisisiDisetujui !== undefined) result.tanggal_requisisi_disetujui = domain.tanggalRequisisiDisetujui;
   if (domain.jumlahPosisi !== undefined) result.jumlah_posisi = domain.jumlahPosisi;
   if (domain.berakhirPada !== undefined) result.berakhir_pada = domain.berakhirPada;
+  if (domain.tahapanAktif !== undefined) result.tahapan_aktif = domain.tahapanAktif;
 
   return result as Partial<JobPostingDbRow>;
 }
@@ -178,6 +190,10 @@ export function inputToDomain(input: JobPostingInput): Omit<JobPostingDomain, "i
     tanggalRequisisiDisetujui: input.tanggalRequisisiDisetujui ?? null,
     jumlahPosisi: input.jumlahPosisi ?? 1,
     berakhirPada: input.berakhirPada ?? null,
+    tahapanAktif:
+      input.tahapanAktif && input.tahapanAktif.length > 0
+        ? input.tahapanAktif
+        : [...STATUS_REKRUTMEN],
   };
 }
 

@@ -45,7 +45,7 @@ export default function AuthenticatedLayout({
             <ThemeToggle className="md:hidden" />
           </div>
         </header>
-        <div className="w-full p-6 md:p-8">{children}</div>
+        <div className="min-w-0 w-full p-6 md:p-8">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );
