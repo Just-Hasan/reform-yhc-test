@@ -6,14 +6,30 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { Check, CheckCircle2, Copy, FileText, Loader2, Search, Upload } from "lucide-react";
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  FilePlus2,
+  FileText,
+  Loader2,
+  PenLine,
+  Search,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { NAMA_ORGANISASI } from "@/lib/label-karir";
 import { cn } from "@/lib/utils";
 import { applyToJob } from "@/lib/actions/lamaran";
+import {
+  MAKS_JUMLAH_DOKUMEN_TAMBAHAN,
+  MAKS_UKURAN_BERKAS_LAMARAN,
+} from "@/lib/schemas/lamaran";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 
 interface TurnstileApi {
   render: (el: HTMLElement, opts: Record<string, unknown>) => string;
@@ -46,6 +62,14 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
   const [turnstileToken, setTurnstileToken] = useState("");
   const [isWidgetReady, setIsWidgetReady] = useState(!SITE_KEY);
   const [namaBerkas, setNamaBerkas] = useState("");
+
+  // Cover Letter (ketik atau upload PDF)
+  const [modeCoverLetter, setModeCoverLetter] = useState<"ketik" | "upload">("ketik");
+  const [coverLetterTeks, setCoverLetterTeks] = useState("");
+  const [coverLetterFile, setCoverLetterFile] = useState<File | null>(null);
+
+  // Dokumen pendukung multi-file (opsional)
+  const [dokumenTambahan, setDokumenTambahan] = useState<File[]>([]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
@@ -112,6 +136,37 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
     }
   };
 
+  const handleTambahDokumen = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const daftarBaru = Array.from(files);
+    const terlaluBesar = daftarBaru.find(
+      (f) => f.size > MAKS_UKURAN_BERKAS_LAMARAN
+    );
+    if (terlaluBesar) {
+      setErrors((prev) => ({
+        ...prev,
+        dokumenTambahan: `File "${terlaluBesar.name}" melebihi batas 4 MB.`,
+      }));
+      return;
+    }
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.dokumenTambahan;
+      return next;
+    });
+    setDokumenTambahan((prev) => {
+      const gabungan = [...prev];
+      for (const f of daftarBaru) {
+        if (gabungan.length >= MAKS_JUMLAH_DOKUMEN_TAMBAHAN) break;
+        const duplikat = gabungan.some(
+          (x) => x.name === f.name && x.size === f.size
+        );
+        if (!duplikat) gabungan.push(f);
+      }
+      return gabungan;
+    });
+  };
+
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrors({});
@@ -119,6 +174,21 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
 
     const formData = new FormData(e.currentTarget);
     formData.set("turnstileToken", turnstileToken);
+    formData.delete("coverLetterFile");
+    formData.delete("dokumenTambahan");
+
+    if (modeCoverLetter === "ketik") {
+      formData.set("coverLetterTeks", coverLetterTeks.trim());
+    } else {
+      formData.set("coverLetterTeks", "");
+      if (coverLetterFile) {
+        formData.set("coverLetterFile", coverLetterFile);
+      }
+    }
+
+    for (const file of dokumenTambahan) {
+      formData.append("dokumenTambahan", file);
+    }
 
     startTransition(async () => {
       const result = await applyToJob(lowonganId, formData);
@@ -139,7 +209,16 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
   };
 
   // Galat untuk field yang tidak punya input di form (agar tidak "hilang")
-  const kolomDikenal = ["nama", "email", "telepon", "cv", "persetujuan"];
+  const kolomDikenal = [
+    "nama",
+    "email",
+    "telepon",
+    "cv",
+    "coverLetterTeks",
+    "coverLetterFile",
+    "dokumenTambahan",
+    "persetujuan",
+  ];
   const galatLain = Object.entries(errors).filter(
     ([kolom]) => !kolomDikenal.includes(kolom)
   );
@@ -307,6 +386,189 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
           />
         </label>
       </Kolom>
+
+      {/* Cover Letter (Opsional — Ketik atau Unggah PDF) */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label>Cover Letter / Surat Lamaran (Opsional)</Label>
+          <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setModeCoverLetter("ketik")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors",
+                modeCoverLetter === "ketik"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <PenLine className="size-3" />
+              Tulis Langsung
+            </button>
+            <button
+              type="button"
+              onClick={() => setModeCoverLetter("upload")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition-colors",
+                modeCoverLetter === "upload"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Upload className="size-3" />
+              Unggah PDF
+            </button>
+          </div>
+        </div>
+
+        {modeCoverLetter === "ketik" ? (
+          <div className="space-y-1">
+            <Textarea
+              id="coverLetterTeks"
+              rows={4}
+              maxLength={4000}
+              value={coverLetterTeks}
+              onChange={(e) => setCoverLetterTeks(e.target.value)}
+              placeholder="Ceritakan secara singkat motivasi Anda melamar dan pengalaman relevan yang dimiliki..."
+              className="rounded-xl text-sm"
+            />
+            <p className="text-right text-[11px] text-muted-foreground">
+              {coverLetterTeks.length} / 4.000 karakter
+            </p>
+            {errors.coverLetterTeks && (
+              <p className="text-sm text-destructive">{errors.coverLetterTeks}</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="coverLetterFile"
+              className={cn(
+                "flex cursor-pointer items-center gap-3 rounded-xl border border-dashed p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/50",
+                coverLetterFile && "border-solid bg-muted/40",
+                errors.coverLetterFile && "border-destructive"
+              )}
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                <FileText className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">
+                  {coverLetterFile?.name || "Pilih berkas Cover Letter"}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  Format PDF, maksimal 4 MB
+                </span>
+              </span>
+              {coverLetterFile && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={(ev) => {
+                    ev.preventDefault();
+                    setCoverLetterFile(null);
+                  }}
+                >
+                  <Trash2 className="size-3.5 text-destructive" />
+                </Button>
+              )}
+              <input
+                id="coverLetterFile"
+                type="file"
+                accept=".pdf,application/pdf"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  e.target.value = "";
+                  setCoverLetterFile(f);
+                }}
+                className="sr-only"
+              />
+            </label>
+            {errors.coverLetterFile && (
+              <p className="text-sm text-destructive">{errors.coverLetterFile}</p>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Dokumen Tambahan Multi-File (Opsional: Sertifikat, Portofolio, Ijazah, dll.) */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="dokumenTambahan">
+            Dokumen Tambahan / Pendukung (Opsional)
+          </Label>
+          <span className="text-xs text-muted-foreground">
+            {dokumenTambahan.length}/{MAKS_JUMLAH_DOKUMEN_TAMBAHAN} berkas
+          </span>
+        </div>
+
+        <label
+          htmlFor="dokumenTambahan"
+          className={cn(
+            "flex cursor-pointer items-center gap-3 rounded-xl border border-dashed p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/50",
+            dokumenTambahan.length >= MAKS_JUMLAH_DOKUMEN_TAMBAHAN &&
+              "pointer-events-none opacity-50",
+            errors.dokumenTambahan && "border-destructive"
+          )}
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <FilePlus2 className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">
+              Tambah sertifikat, portofolio, atau ijazah
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              Bisa pilih beberapa file sekaligus (PDF, JPG, PNG, DOCX · maks 4 MB/file)
+            </span>
+          </span>
+          <input
+            id="dokumenTambahan"
+            type="file"
+            multiple
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,application/pdf,image/jpeg,image/png,image/webp,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={(e) => {
+              handleTambahDokumen(e.target.files);
+              e.target.value = "";
+            }}
+            className="sr-only"
+          />
+        </label>
+
+        {dokumenTambahan.length > 0 && (
+          <ul className="space-y-1.5">
+            {dokumenTambahan.map((file, idx) => (
+              <li
+                key={`${file.name}-${file.size}-${idx}`}
+                className="flex items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <FileText className="size-3.5 shrink-0 text-primary" />
+                  <span className="truncate font-medium">{file.name}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    ({(file.size / (1024 * 1024)).toFixed(2)} MB)
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDokumenTambahan((prev) => prev.filter((_, i) => i !== idx))
+                  }
+                  className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  aria-label={`Hapus ${file.name}`}
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {errors.dokumenTambahan && (
+          <p className="text-sm text-destructive">{errors.dokumenTambahan}</p>
+        )}
+      </div>
 
       {/* Persetujuan */}
       <div>

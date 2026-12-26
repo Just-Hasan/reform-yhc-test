@@ -11,7 +11,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, CheckCheck, ExternalLink, Settings, UserPlus } from "lucide-react";
+import {
+  Bell,
+  CheckCheck,
+  ExternalLink,
+  Settings,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { toast } from "sonner";
@@ -202,6 +209,17 @@ export function LoncengNotifikasi({
             n.id === ev.id ? { ...n, dibaca_pada: ev.dibacaPada } : n
           );
         });
+      } else if (ev.tipe === "hapus_satu") {
+        setDaftar((prev) => {
+          const target = prev.find((n) => n.id === ev.id);
+          if (target && !target.dibaca_pada) {
+            setBelumDibaca((c) => Math.max(0, c - 1));
+          }
+          return prev.filter((n) => n.id !== ev.id);
+        });
+      } else if (ev.tipe === "hapus_semua") {
+        setDaftar([]);
+        setBelumDibaca(0);
       }
     });
   }, [userId]);
@@ -250,6 +268,49 @@ export function LoncengNotifikasi({
     }).catch(() => {});
   };
 
+  const handleHapusSatu = async (
+    e: React.MouseEvent,
+    item: ItemNotifikasi
+  ) => {
+    e.stopPropagation();
+    setDaftar((prev) => prev.filter((n) => n.id !== item.id));
+    if (!item.dibaca_pada) {
+      setBelumDibaca((c) => Math.max(0, c - 1));
+    }
+    kirimEventNotifikasi({ tipe: "hapus_satu", id: item.id });
+
+    const res = await fetch("/api/notifikasi", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: item.id }),
+    }).catch(() => null);
+
+    if (!res?.ok) {
+      toast.error("Gagal menghapus notifikasi.");
+      void ambilDataNotifikasi();
+    }
+  };
+
+  const handleHapusSemua = async () => {
+    if (daftar.length === 0) return;
+    setDaftar([]);
+    setBelumDibaca(0);
+    kirimEventNotifikasi({ tipe: "hapus_semua" });
+
+    const res = await fetch("/api/notifikasi", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ semua: true }),
+    }).catch(() => null);
+
+    if (!res?.ok) {
+      toast.error("Gagal menghapus semua notifikasi.");
+      void ambilDataNotifikasi();
+    } else {
+      toast.success("Semua notifikasi dihapus.");
+    }
+  };
+
   const labelBadge = belumDibaca > 9 ? "9+" : String(belumDibaca);
 
   return (
@@ -293,18 +354,34 @@ export function LoncengNotifikasi({
               </span>
             )}
           </div>
-          {belumDibaca > 0 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-              onClick={handleTandaiSemua}
-            >
-              <CheckCheck className="size-3.5" />
-              Tandai dibaca
-            </Button>
-          )}
+          <div className="flex items-center gap-1">
+            {belumDibaca > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                onClick={handleTandaiSemua}
+                title="Tandai semua sudah dibaca"
+              >
+                <CheckCheck className="size-3.5" />
+                Dibaca
+              </Button>
+            )}
+            {daftar.length > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
+                onClick={handleHapusSemua}
+                title="Hapus semua notifikasi"
+              >
+                <Trash2 className="size-3.5" />
+                Hapus
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="max-h-80 divide-y overflow-y-auto">
@@ -330,49 +407,62 @@ export function LoncengNotifikasi({
                 locale: localeId,
               });
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => void handleTandaiSatu(item)}
-                  className={`flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/60 ${
+                  className={`group flex items-start gap-1 pr-2 transition-colors hover:bg-muted/60 ${
                     belum ? "bg-primary/[0.04]" : ""
                   }`}
                 >
-                  <div
-                    className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${
-                      belum
-                        ? "bg-primary/15 text-primary"
-                        : "bg-muted text-muted-foreground"
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => void handleTandaiSatu(item)}
+                    className="flex min-w-0 flex-1 items-start gap-2.5 py-2.5 pl-3.5 pr-1 text-left"
                   >
-                    <UserPlus className="size-3.5" />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p
-                        className={`truncate text-xs ${
-                          belum ? "font-semibold" : "font-medium"
-                        }`}
-                      >
-                        {item.judul}
+                    <div
+                      className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${
+                        belum
+                          ? "bg-primary/15 text-primary"
+                          : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      <UserPlus className="size-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p
+                          className={`truncate text-xs ${
+                            belum ? "font-semibold" : "font-medium"
+                          }`}
+                        >
+                          {item.judul}
+                        </p>
+                        {belum && (
+                          <span className="size-2 shrink-0 rounded-full bg-primary" />
+                        )}
+                      </div>
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                        {item.pesan}
                       </p>
-                      {belum && (
-                        <span className="size-2 shrink-0 rounded-full bg-primary" />
-                      )}
+                      <div className="flex items-center justify-between pt-0.5 text-[10px] text-muted-foreground/80">
+                        <span>{waktu}</span>
+                        {item.tautan && (
+                          <span className="inline-flex items-center gap-0.5 text-primary">
+                            Buka <ExternalLink className="size-2.5" />
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <p className="line-clamp-2 text-xs text-muted-foreground">
-                      {item.pesan}
-                    </p>
-                    <div className="flex items-center justify-between pt-0.5 text-[10px] text-muted-foreground/80">
-                      <span>{waktu}</span>
-                      {item.tautan && (
-                        <span className="inline-flex items-center gap-0.5 text-primary">
-                          Buka <ExternalLink className="size-2.5" />
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => void handleHapusSatu(e, item)}
+                    title="Hapus notifikasi"
+                    aria-label={`Hapus notifikasi ${item.judul}`}
+                    className="mt-2.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
               );
             })
           )}

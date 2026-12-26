@@ -16,7 +16,6 @@ import {
   LogOut,
   Settings,
   Users,
-  Cake,
   Calendar,
   Bell,
   FileText,
@@ -83,11 +82,6 @@ const operasionalItems: NavItem[] = [
     title: "Kategori",
     href: "/kategori",
     icon: Settings,
-  },
-  {
-    title: "Ulang Tahun",
-    href: "/ulang-tahun",
-    icon: Cake,
   },
   {
     title: "Kegiatan",

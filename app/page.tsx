@@ -25,7 +25,7 @@ const MODUL = [
   {
     ikon: CalendarDays,
     nama: "Kegiatan & pengingat",
-    teks: "Kalender kegiatan berulang, pengingat pekerjaan harian, dan ulang tahun rekan kerja, lengkap dengan notifikasi.",
+    teks: "Kalender kegiatan berulang, pengingat pekerjaan harian, dan to-do list terjadwal lengkap dengan notifikasi.",
   },
   {
     ikon: MessagesSquare,

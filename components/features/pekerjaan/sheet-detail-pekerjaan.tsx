@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import {
   Calendar,
   CalendarPlus,
-  ExternalLink,
   Loader2,
   Lock,
   Pencil,
@@ -155,9 +153,15 @@ export function SheetDetailPekerjaan({
   }, []);
 
   useEffect(() => {
-    if (open && pekerjaanId) {
-      void muatDetail(pekerjaanId);
-    }
+    if (!open || !pekerjaanId) return;
+    let dibatalkan = false;
+    Promise.resolve().then(async () => {
+      if (dibatalkan) return;
+      await muatDetail(pekerjaanId);
+    });
+    return () => {
+      dibatalkan = true;
+    };
   }, [open, pekerjaanId, muatDetail]);
 
   const isOwner = detail?.pembuat_id === profilId;
@@ -248,15 +252,6 @@ export function SheetDetailPekerjaan({
                 >
                   <CalendarPlus className="mr-1.5 size-3.5" />
                   Masukkan ke Kalender
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  nativeButton={false}
-                  render={<Link href={`/pekerjaan/${detail.id}`} />}
-                >
-                  <ExternalLink className="mr-1.5 size-3.5" />
-                  Buka Halaman Penuh
                 </Button>
               </div>
 

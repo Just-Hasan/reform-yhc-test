@@ -1,25 +1,25 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   ambilDaftarLamaran,
+  ambilHitunganPerTahap,
+  ambilTop5KandidatSesuai,
   cekAksesPelamar,
   type UrutanLamaran,
 } from "@/lib/supabase/queries/lamaran";
-import {
-  PRIORITAS_KANDIDAT,
-  type PrioritasKandidat,
-} from "@/lib/status";
+import { PRIORITAS_KANDIDAT, type PrioritasKandidat } from "@/lib/status";
 
 const URUT_VALID: UrutanLamaran[] = [
   "terbaru",
   "terlama",
   "prioritas_desc",
+  "skor_desc",
   "nama_asc",
   "nama_desc",
 ];
 
 /**
  * Endpoint paginasi + pencarian + filter server-side (Postgres range + GIN pg_trgm)
- * untuk halaman Pelamar. Khusus Super Admin & HCM.
+ * + hitungan 10 tahap untuk Pipeline Funnel Strip + Top 5 CV Match per lowongan.
  */
 export async function GET(request: NextRequest) {
   if (!(await cekAksesPelamar())) {
@@ -27,10 +27,13 @@ export async function GET(request: NextRequest) {
   }
 
   const sp = request.nextUrl.searchParams;
-  const halaman = Math.max(1, Number.parseInt(sp.get("halaman") ?? "1", 10) || 1);
+  const halaman = Math.max(
+    1,
+    Number.parseInt(sp.get("halaman") ?? "1", 10) || 1
+  );
   const ukuranHalaman = Math.min(
     50,
-    Math.max(1, Number.parseInt(sp.get("ukuran") ?? "12", 10) || 12)
+    Math.max(1, Number.parseInt(sp.get("ukuran") ?? "15", 10) || 15)
   );
 
   const rawLowongan = sp.get("lowonganId");
@@ -58,22 +61,37 @@ export async function GET(request: NextRequest) {
     : "terbaru";
 
   try {
-    const hasil = await ambilDaftarLamaran({
-      lowonganId,
-      status,
-      prioritas,
-      pencarian,
-      urut,
-      halaman,
-      ukuranHalaman,
-    });
+    const [hasil, hitunganTahap, top5] = await Promise.all([
+      ambilDaftarLamaran({
+        lowonganId,
+        status,
+        prioritas,
+        pencarian,
+        urut,
+        halaman,
+        ukuranHalaman,
+      }),
+      ambilHitunganPerTahap({
+        lowonganId,
+        prioritas,
+        pencarian,
+      }),
+      lowonganId ? ambilTop5KandidatSesuai(lowonganId) : Promise.resolve([]),
+    ]);
 
-    return NextResponse.json(hasil, {
-      status: 200,
-      headers: {
-        "Cache-Control": "private, no-store, no-cache, must-revalidate",
+    return NextResponse.json(
+      {
+        ...hasil,
+        hitunganTahap,
+        top5,
       },
-    });
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "private, no-store, no-cache, must-revalidate",
+        },
+      }
+    );
   } catch (err) {
     console.error("Gagal memuat daftar pelamar:", err);
     return NextResponse.json(

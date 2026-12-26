@@ -281,11 +281,8 @@ export async function getJobPostingById(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Query lowongan
-  const { data, error } = await supabase
-    .from("lowongan")
-    .select(
-      `
+  // Query lowongan (dengan tahapan_aktif, fallback bila migrasi belum dijalankan)
+  const kolomDasar = `
       id,
       slug,
       judul,
@@ -308,11 +305,26 @@ export async function getJobPostingById(
       dibuat_di,
       diperbarui_di,
       dihapus_di
-    `
-    )
+    `;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let { data, error } = await (supabase as any)
+    .from("lowongan")
+    .select(`${kolomDasar}, tahapan_aktif`)
     .eq("id", id)
     .is("dihapus_di", null)
     .single();
+
+  if (error && error.code === "42703") {
+    const fallback = await supabase
+      .from("lowongan")
+      .select(kolomDasar)
+      .eq("id", id)
+      .is("dihapus_di", null)
+      .single();
+    data = fallback.data;
+    error = fallback.error;
+  }
 
   if (error || !data) {
     return { berhasil: false, galat: GALAT_GENERIK };
@@ -342,12 +354,11 @@ export async function getJobPostingSlugById(
 }
 
 /**
- * Ambil saran unit dari lowongan dan ulang_tahun
+ * Ambil saran unit dari daftar lowongan yang ada
  */
 export async function getUnitSuggestions(): Promise<string[]> {
   const supabase = await createClient();
 
-  // Ambil unit dari lowongan
   const { data: lowonganUnits } = await supabase
     .from("lowongan")
     .select("unit")
@@ -356,19 +367,9 @@ export async function getUnitSuggestions(): Promise<string[]> {
     .is("dihapus_di", null)
     .limit(100);
 
-  // Ambil unit dari ulang_tahun
-  const { data: ulangTahunUnits } = await supabase
-    .from("ulang_tahun")
-    .select("unit")
-    .not("unit", "is", null)
-    .not("unit", "eq", "")
-    .limit(100);
-
-  // Gabungkan dan hapus duplikat (case-insensitive)
-  const allUnits: string[] = [
-    ...(lowonganUnits ?? []).map((r) => r.unit),
-    ...(ulangTahunUnits ?? []).map((r) => r.unit),
-  ].filter((u): u is string => !!u);
+  const allUnits: string[] = (lowonganUnits ?? [])
+    .map((r) => r.unit)
+    .filter((u): u is string => !!u);
 
   const uniqueUnits = [...new Set(allUnits.map((u) => u.toLowerCase()))].map(
     (u) => allUnits.find((x) => x.toLowerCase() === u) ?? u
@@ -420,13 +421,26 @@ export async function createJobPosting(
 
   const slug = slugData as string;
 
-  // Insert lowongan
+  // Insert lowongan (fallback tanpa tahapan_aktif bila kolom belum dimigrasi)
   const dbData = domainToDbInsert(data, slug, userId);
-  const { data: insertData, error: insertError } = await supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let { data: insertData, error: insertError } = await (supabase as any)
     .from("lowongan")
     .insert(dbData)
     .select("id, slug")
     .single();
+
+  if (insertError && insertError.code === "42703") {
+    const { tahapan_aktif: _abaikan, ...dbDataLama } = dbData;
+    void _abaikan;
+    const retry = await supabase
+      .from("lowongan")
+      .insert(dbDataLama)
+      .select("id, slug")
+      .single();
+    insertData = retry.data;
+    insertError = retry.error;
+  }
 
   if (insertError || !insertData) {
     console.error("Error creating lowongan:", insertError);
@@ -514,13 +528,25 @@ export async function updateJobPosting(
     return { berhasil: false, galat: GALAT_GENERIK };
   }
 
-  // Update
+  // Update (fallback tanpa tahapan_aktif bila kolom belum dimigrasi)
   const dbData = domainToDbUpdate(data);
-  const { error } = await supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let { error } = await (supabase as any)
     .from("lowongan")
     .update(dbData)
     .eq("id", id)
     .is("dihapus_di", null);
+
+  if (error && error.code === "42703") {
+    const { tahapan_aktif: _abaikan, ...dbDataLama } = dbData;
+    void _abaikan;
+    const retry = await supabase
+      .from("lowongan")
+      .update(dbDataLama)
+      .eq("id", id)
+      .is("dihapus_di", null);
+    error = retry.error;
+  }
 
   if (error) {
     console.error("Error updating lowongan:", error);
@@ -592,10 +618,21 @@ export async function publishJobPosting(
     status: "terbit" as const,
   };
 
-  const { error } = await supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let { error } = await (supabase as any)
     .from("lowongan")
     .update(dbData)
     .eq("id", id);
+
+  if (error && error.code === "42703") {
+    const { tahapan_aktif: _abaikan, ...dbDataLama } = dbData;
+    void _abaikan;
+    const retry = await supabase
+      .from("lowongan")
+      .update(dbDataLama)
+      .eq("id", id);
+    error = retry.error;
+  }
 
   if (error) {
     console.error("Error publishing lowongan:", error);

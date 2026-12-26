@@ -142,3 +142,81 @@ export async function PATCH(request: NextRequest) {
 
   return NextResponse.json({ berhasil: true, id, dibacaPada: sekarang });
 }
+
+/**
+ * Hapus satu notifikasi, seluruh notifikasi yang sudah dibaca, atau semua notifikasi milik pengguna aktif.
+ */
+export async function DELETE(request: NextRequest) {
+  const userId = await ambilUserIdTerverifikasi();
+  if (!userId) {
+    return NextResponse.json({ galat: "Sesi login diperlukan." }, { status: 401 });
+  }
+
+  let body: { id?: unknown; semua?: unknown; sudahDibaca?: unknown };
+  try {
+    body = (await request.json()) as {
+      id?: unknown;
+      semua?: unknown;
+      sudahDibaca?: unknown;
+    };
+  } catch {
+    return NextResponse.json(
+      { galat: "Permintaan tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  const supabase = await createClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tabel = (supabase as any).from("notifikasi");
+
+  if (body.semua === true) {
+    const { error } = await tabel.delete().eq("penerima_id", userId);
+    if (error && error.code !== "42P01") {
+      console.error("Gagal menghapus semua notifikasi:", error.message);
+      return NextResponse.json(
+        { galat: "Gagal menghapus semua notifikasi." },
+        { status: 500 }
+      );
+    }
+    return NextResponse.json({ berhasil: true, semua: true });
+  }
+
+  if (body.sudahDibaca === true) {
+    const { error } = await tabel
+      .delete()
+      .eq("penerima_id", userId)
+      .not("dibaca_pada", "is", null);
+    if (error && error.code !== "42P01") {
+      console.error("Gagal menghapus notifikasi dibaca:", error.message);
+      return NextResponse.json(
+        { galat: "Gagal menghapus notifikasi yang sudah dibaca." },
+        { status: 500 }
+      );
+    }
+    return NextResponse.json({ berhasil: true, sudahDibaca: true });
+  }
+
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  if (!UUID_REGEX.test(id)) {
+    return NextResponse.json(
+      { galat: "ID notifikasi tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  const { error } = await tabel
+    .delete()
+    .eq("id", id)
+    .eq("penerima_id", userId);
+
+  if (error && error.code !== "42P01") {
+    console.error("Gagal menghapus notifikasi:", error.message);
+    return NextResponse.json(
+      { galat: "Gagal menghapus notifikasi." },
+      { status: 500 }
+    );
+  }
+
+  return NextResponse.json({ berhasil: true, id });
+}

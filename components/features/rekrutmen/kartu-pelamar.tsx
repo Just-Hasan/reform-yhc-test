@@ -5,19 +5,31 @@
  * Mendukung:
  * - Mode seleksi (checkbox) untuk bulk actions
  * - Tombol bintang 1-klik untuk menandai kandidat sebagai Prioritas
+ * - Skor kecocokan CV (ATS / Non-ATS OCR) + indikator lampiran (Cover Letter, Dokumen Tambahan, Hasil Tes)
  * - Quick View CV langsung dari kartu via route handler aman
  */
 
 import Link from "next/link";
-import { ArrowRight, Briefcase, Eye, Star } from "lucide-react";
+import {
+  ArrowRight,
+  Briefcase,
+  ClipboardCheck,
+  Eye,
+  FileText,
+  Paperclip,
+  Sparkles,
+  Star,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { TombolOcrCv } from "./tombol-ocr-cv";
 import {
   KELAS_STATUS_LAMARAN,
   LABEL_STATUS_LAMARAN,
   type PrioritasKandidat,
 } from "@/lib/status";
+import { LABEL_SUB_STATUS_TES } from "@/lib/rekrutmen/tahapan";
 import { formatTanggalSingkat } from "@/lib/tanggal";
 import type { BarisLamaran } from "@/lib/supabase/queries/lamaran";
 
@@ -27,6 +39,7 @@ interface KartuPelamarProps {
   onToggleSelect?: (id: number) => void;
   onQuickViewCv?: (item: BarisLamaran) => void;
   onUbahPrioritas?: (id: number, prioritas: PrioritasKandidat) => void;
+  onOcrSelesai?: () => void;
 }
 
 export function KartuPelamar({
@@ -35,6 +48,7 @@ export function KartuPelamar({
   onToggleSelect,
   onQuickViewCv,
   onUbahPrioritas,
+  onOcrSelesai,
 }: KartuPelamarProps) {
   if (pelamar.length === 0) {
     return (
@@ -53,6 +67,9 @@ export function KartuPelamar({
       {pelamar.map((item) => {
         const isChecked = selectedIds?.has(item.id) ?? false;
         const adalahPrioritas = item.prioritas === "tinggi";
+        const labelSubTes = item.sub_status_tes
+          ? LABEL_SUB_STATUS_TES[item.sub_status_tes]
+          : null;
 
         return (
           <div
@@ -147,6 +164,56 @@ export function KartuPelamar({
                 {item.email}
               </p>
             </Link>
+
+            {/* Badge Kecocokan CV, Sub-status Tes & Lampiran */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {item.skor_kecocokan !== null ? (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    item.skor_kecocokan >= 70
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : item.skor_kecocokan >= 45
+                        ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                        : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  <Sparkles className="size-3" />
+                  Cocok {item.skor_kecocokan}%
+                </span>
+              ) : item.status_ekstrak_cv === "scan_non_ats" ? (
+                <TombolOcrCv
+                  lamaranId={item.id}
+                  onSelesai={() => onOcrSelesai?.()}
+                />
+              ) : null}
+
+              {item.status === "tes_tertulis" && labelSubTes && (
+                <span className="inline-flex items-center rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                  {labelSubTes}
+                </span>
+              )}
+
+              {item.ada_cover_letter && (
+                <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  <FileText className="size-2.5" />
+                  CL
+                </span>
+              )}
+
+              {item.jumlah_dokumen_tambahan > 0 && (
+                <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  <Paperclip className="size-2.5" />+
+                  {item.jumlah_dokumen_tambahan}
+                </span>
+              )}
+
+              {item.ada_hasil_tes && (
+                <span className="inline-flex items-center gap-0.5 rounded bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:text-indigo-300">
+                  <ClipboardCheck className="size-2.5" />
+                  Tes
+                </span>
+              )}
+            </div>
 
             <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
               <span>{formatTanggalSingkat(item.dilamar_di)}</span>

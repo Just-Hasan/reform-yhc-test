@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ambilProfilSaya } from "@/lib/supabase/queries/pengguna";
 import {
   ambilDaftarLamaran,
+  ambilHitunganPerTahap,
   ambilMetrikRekrutmen,
 } from "@/lib/supabase/queries/lamaran";
 import { ambilOpsiLowongan } from "@/lib/actions/rekrutmen";
@@ -32,8 +33,9 @@ async function KontenPelamar({
 
   const UKURAN_HALAMAN = 12;
 
-  const [daftar, metrik, opsiLowongan] = await Promise.all([
+  const [daftar, hitunganTahap, metrik, opsiLowongan] = await Promise.all([
     ambilDaftarLamaran({ halaman: 1, ukuranHalaman: UKURAN_HALAMAN }),
+    ambilHitunganPerTahap(),
     ambilMetrikRekrutmen(),
     ambilOpsiLowongan(),
   ]);
@@ -59,6 +61,7 @@ async function KontenPelamar({
       lamaranAwal={daftar.lamaran}
       totalAwal={daftar.total}
       totalHalamanAwal={daftar.totalHalaman}
+      hitunganTahapAwal={hitunganTahap}
       ukuranHalaman={UKURAN_HALAMAN}
       daftarLowongan={daftarLowongan}
       metrik={metrik}

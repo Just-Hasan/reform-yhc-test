@@ -51,6 +51,7 @@ export const jobPostingBaseSchema = z.object({
   tanggalRequisisiDisetujui: z.string().nullable().optional(), // date format: YYYY-MM-DD
   jumlahPosisi: z.number().int().min(1, "Jumlah posisi minimal 1").optional(),
   berakhirPada: z.string().nullable().optional(), // date format: YYYY-MM-DD
+  tahapanAktif: z.array(z.string()).optional(),
 });
 
 type DataGaji = { gajiMin?: number | null; gajiMaks?: number | null };
@@ -112,6 +113,7 @@ export const jobPostingPublishSchema = z.object({
   tanggalRequisisiDisetujui: z.string().min(1, "Tanggal requisisi wajib diisi"),
   jumlahPosisi: z.number().int().min(1).default(1),
   berakhirPada: z.string().nullable().optional(),
+  tahapanAktif: z.array(z.string()).optional(),
 });
 
 export type JobPostingPublish = z.infer<typeof jobPostingPublishSchema>;

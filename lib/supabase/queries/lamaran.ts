@@ -15,23 +15,29 @@ import {
   kunciBulanSekarang,
 } from "@/lib/periode-tren";
 import type { PrioritasKandidat } from "@/lib/status";
+import {
+  normalisasiStatusRekrutmen,
+  STATUS_REKRUTMEN,
+  type DokumenTambahanItem,
+  type ModeTesTertulis,
+  type StatusRekrutmen,
+  type SubStatusTes,
+} from "@/lib/rekrutmen/tahapan";
+import type { StatusEkstrakCv } from "@/lib/rekrutmen/cv-matcher";
 
-export const STATUS_LAMARAN = [
-  "baru",
-  "ditinjau",
-  "wawancara",
-  "ditawarkan",
-  "diterima",
-  "ditolak",
-] as const;
-
-export type StatusLamaran = (typeof STATUS_LAMARAN)[number];
+export const STATUS_LAMARAN = STATUS_REKRUTMEN;
+export type StatusLamaran = StatusRekrutmen;
 
 export const LABEL_STATUS_LAMARAN: Record<string, string> = {
-  baru: "Baru",
-  ditinjau: "Sudah Ditinjau",
-  wawancara: "Wawancara",
-  ditawarkan: "Ditawarkan",
+  baru: "Apply",
+  ditinjau: "Ditinjau",
+  tes_tertulis: "Tes Tertulis",
+  wawancara: "Wawancara Tahap 1",
+  wawancara_1: "Wawancara Tahap 1",
+  wawancara_2: "Wawancara Tahap 2",
+  psikotest: "Psikotest",
+  wawancara_manajemen: "Wawancara Manajemen",
+  ditawarkan: "Offering",
   diterima: "Diterima",
   ditolak: "Ditolak",
 };
@@ -64,18 +70,58 @@ export type BarisLamaran = {
   judulLowongan: string;
   unitLowongan: string | null;
   slugLowongan: string | null;
+  mode_tes_tertulis: ModeTesTertulis | null;
+  sub_status_tes: SubStatusTes | null;
+  ada_cover_letter: boolean;
+  jumlah_dokumen_tambahan: number;
+  ada_hasil_tes: boolean;
+  status_ekstrak_cv: StatusEkstrakCv;
+  skor_kecocokan: number | null;
+  kata_kunci_cocok: string[];
+};
+
+export type DetailLamaranLengkap = BarisLamaran & {
+  path_cv: string;
+  persetujuan_data_di: string;
+  cover_letter_teks: string | null;
+  path_cover_letter: string | null;
+  dokumen_tambahan: DokumenTambahanItem[];
+  instruksi_tes: string | null;
+  path_hasil_tes: string | null;
+  nama_hasil_tes: string | null;
+  hasil_tes_diunggah_di: string | null;
+  status_sebelum_ditolak: string | null;
+  tahapanLowongan: StatusRekrutmen[];
+};
+
+export type HitunganPerTahap = {
+  semua: number;
+  perStatus: Record<StatusRekrutmen, number>;
 };
 
 export type UrutanLamaran =
   | "terbaru"
   | "terlama"
   | "prioritas_desc"
+  | "skor_desc"
   | "nama_asc"
   | "nama_desc";
 
 function normalisasiPrioritas(v: unknown): PrioritasKandidat {
   if (v === "tinggi" || v === "rendah") return v;
   return "normal";
+}
+
+function normalisasiStatusEkstrak(v: unknown): StatusEkstrakCv {
+  if (
+    v === "teks" ||
+    v === "scan_non_ats" ||
+    v === "ocr" ||
+    v === "gagal"
+  ) {
+    return v;
+  }
+  return "belum";
 }
 
 function sanitasiKataPencarian(raw: string): string {
@@ -134,10 +180,16 @@ export const ambilDaftarLamaran = cache(
 
     const admin = createClientAdmin();
 
-    const bangunQuery = (sertakanPrioritas: boolean) => {
-      const kolom = sertakanPrioritas
-        ? `id, nama, email, telepon, status, prioritas, dilamar_di, dikecualikan_metrik, lowongan_id, lowongan:lowongan_id(id, judul, unit, slug)`
-        : `id, nama, email, telepon, status, dilamar_di, dikecualikan_metrik, lowongan_id, lowongan:lowongan_id(id, judul, unit, slug)`;
+    const bangunQuery = (mode: "penuh" | "prioritas_saja" | "dasar") => {
+      const kolom =
+        mode === "penuh"
+          ? `id, nama, email, telepon, status, prioritas, dilamar_di, dikecualikan_metrik,
+             mode_tes_tertulis, sub_status_tes, cover_letter_teks, path_cover_letter,
+             dokumen_tambahan_json, path_hasil_tes, status_ekstrak_cv, skor_kecocokan, kata_kunci_cocok_json,
+             lowongan_id, lowongan:lowongan_id(id, judul, unit, slug)`
+          : mode === "prioritas_saja"
+            ? `id, nama, email, telepon, status, prioritas, dilamar_di, dikecualikan_metrik, lowongan_id, lowongan:lowongan_id(id, judul, unit, slug)`
+            : `id, nama, email, telepon, status, dilamar_di, dikecualikan_metrik, lowongan_id, lowongan:lowongan_id(id, judul, unit, slug)`;
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let q = (admin as any).from("lamaran").select(kolom, { count: "exact" });
@@ -147,10 +199,14 @@ export const ambilDaftarLamaran = cache(
       }
 
       if (filter?.status) {
-        q = q.eq("status", filter.status);
+        if (filter.status === "wawancara_1") {
+          q = q.in("status", ["wawancara_1", "wawancara"]);
+        } else {
+          q = q.eq("status", filter.status);
+        }
       }
 
-      if (sertakanPrioritas && filter?.prioritas) {
+      if (mode !== "dasar" && filter?.prioritas) {
         q = q.eq("prioritas", filter.prioritas);
       }
 
@@ -162,39 +218,60 @@ export const ambilDaftarLamaran = cache(
 
       switch (urut) {
         case "terlama":
-          q = q.order("dilamar_di", { ascending: true }).order("id", { ascending: true });
+          q = q
+            .order("dilamar_di", { ascending: true })
+            .order("id", { ascending: true });
           break;
         case "nama_asc":
-          q = q.order("nama", { ascending: true }).order("id", { ascending: false });
+          q = q
+            .order("nama", { ascending: true })
+            .order("id", { ascending: false });
           break;
         case "nama_desc":
-          q = q.order("nama", { ascending: false }).order("id", { ascending: false });
+          q = q
+            .order("nama", { ascending: false })
+            .order("id", { ascending: false });
+          break;
+        case "skor_desc":
+          if (mode === "penuh") {
+            q = q
+              .order("skor_kecocokan", { ascending: false, nullsFirst: false })
+              .order("dilamar_di", { ascending: false });
+          } else {
+            q = q
+              .order("dilamar_di", { ascending: false })
+              .order("id", { ascending: false });
+          }
           break;
         case "prioritas_desc":
-          if (sertakanPrioritas) {
-            // 'tinggi' > 'rendah' > 'normal' secara alfabetis terbalik tidak pas,
-            // jadi urutkan: 'tinggi' dulu lewat urutan eksplisit? Di Postgres 'tinggi' > 'rendah' > 'normal'
-            // sehingga DESC menaruh 'tinggi' paling atas!
+          if (mode !== "dasar") {
             q = q
               .order("prioritas", { ascending: false })
               .order("dilamar_di", { ascending: false })
               .order("id", { ascending: false });
           } else {
-            q = q.order("dilamar_di", { ascending: false }).order("id", { ascending: false });
+            q = q
+              .order("dilamar_di", { ascending: false })
+              .order("id", { ascending: false });
           }
           break;
         case "terbaru":
         default:
-          q = q.order("dilamar_di", { ascending: false }).order("id", { ascending: false });
+          q = q
+            .order("dilamar_di", { ascending: false })
+            .order("id", { ascending: false });
           break;
       }
 
       return q.range(dari, sampai);
     };
 
-    let hasil = await bangunQuery(true);
+    let hasil = await bangunQuery("penuh");
     if (hasil.error && hasil.error.code === "42703") {
-      hasil = await bangunQuery(false);
+      hasil = await bangunQuery("prioritas_saja");
+    }
+    if (hasil.error && hasil.error.code === "42703") {
+      hasil = await bangunQuery("dasar");
     }
 
     if (hasil.error) {
@@ -210,6 +287,15 @@ export const ambilDaftarLamaran = cache(
       prioritas?: string | null;
       dilamar_di: string;
       dikecualikan_metrik: boolean;
+      mode_tes_tertulis?: ModeTesTertulis | null;
+      sub_status_tes?: SubStatusTes | null;
+      cover_letter_teks?: string | null;
+      path_cover_letter?: string | null;
+      dokumen_tambahan_json?: DokumenTambahanItem[] | null;
+      path_hasil_tes?: string | null;
+      status_ekstrak_cv?: string | null;
+      skor_kecocokan?: number | string | null;
+      kata_kunci_cocok_json?: string[] | null;
       lowongan_id: number;
       lowongan:
         | { id: number; judul: string; unit: string | null; slug: string | null }
@@ -220,12 +306,16 @@ export const ambilDaftarLamaran = cache(
       const lowongan = Array.isArray(baris.lowongan)
         ? baris.lowongan[0]
         : baris.lowongan;
+      const skorAngka =
+        baris.skor_kecocokan !== null && baris.skor_kecocokan !== undefined
+          ? Number(baris.skor_kecocokan)
+          : null;
       return {
         id: baris.id,
         nama: baris.nama,
         email: baris.email,
         telepon: baris.telepon,
-        status: baris.status,
+        status: normalisasiStatusRekrutmen(baris.status),
         prioritas: normalisasiPrioritas(baris.prioritas),
         dilamar_di: baris.dilamar_di,
         dikecualikan_metrik: baris.dikecualikan_metrik,
@@ -233,6 +323,21 @@ export const ambilDaftarLamaran = cache(
         judulLowongan: lowongan?.judul ?? "Lowongan dihapus",
         unitLowongan: lowongan?.unit ?? null,
         slugLowongan: lowongan?.slug ?? null,
+        mode_tes_tertulis: baris.mode_tes_tertulis ?? null,
+        sub_status_tes: baris.sub_status_tes ?? null,
+        ada_cover_letter: Boolean(
+          baris.path_cover_letter || baris.cover_letter_teks?.trim()
+        ),
+        jumlah_dokumen_tambahan: Array.isArray(baris.dokumen_tambahan_json)
+          ? baris.dokumen_tambahan_json.length
+          : 0,
+        ada_hasil_tes: Boolean(baris.path_hasil_tes),
+        status_ekstrak_cv: normalisasiStatusEkstrak(baris.status_ekstrak_cv),
+        skor_kecocokan:
+          skorAngka !== null && Number.isFinite(skorAngka) ? skorAngka : null,
+        kata_kunci_cocok: Array.isArray(baris.kata_kunci_cocok_json)
+          ? baris.kata_kunci_cocok_json
+          : [],
       };
     });
 
@@ -248,14 +353,75 @@ export const ambilDaftarLamaran = cache(
 );
 
 /**
- * Ambil satu lamaran beserta detail lowongannya.
+ * Hitung jumlah pelamar per tahap (10 status HRMS) untuk Pipeline Funnel Strip.
+ */
+export const ambilHitunganPerTahap = cache(
+  async (filter?: {
+    lowonganId?: number;
+    prioritas?: PrioritasKandidat;
+    pencarian?: string;
+  }): Promise<HitunganPerTahap> => {
+    const admin = createClientAdmin();
+    const kata = filter?.pencarian ? sanitasiKataPencarian(filter.pencarian) : "";
+
+    const buat = (pakaiPrioritas: boolean) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q = (admin as any).from("lamaran").select("status");
+      if (filter?.lowonganId) q = q.eq("lowongan_id", filter.lowonganId);
+      if (pakaiPrioritas && filter?.prioritas) {
+        q = q.eq("prioritas", filter.prioritas);
+      }
+      if (kata) {
+        q = q.or(
+          `nama.ilike.%${kata}%,email.ilike.%${kata}%,telepon.ilike.%${kata}%`
+        );
+      }
+      return q.limit(5000);
+    };
+
+    let res = await buat(true);
+    if (res.error && res.error.code === "42703") {
+      res = await buat(false);
+    }
+
+    const perStatus = Object.fromEntries(
+      STATUS_REKRUTMEN.map((s) => [s, 0])
+    ) as Record<StatusRekrutmen, number>;
+
+    const rows = (res.data ?? []) as Array<{ status: string }>;
+    for (const r of rows) {
+      const norm = normalisasiStatusRekrutmen(r.status);
+      perStatus[norm] = (perStatus[norm] ?? 0) + 1;
+    }
+
+    return {
+      semua: rows.length,
+      perStatus,
+    };
+  }
+);
+
+/**
+ * Ambil Top 5 kandidat dengan skor kecocokan CV tertinggi untuk suatu lowongan.
+ */
+export const ambilTop5KandidatSesuai = cache(
+  async (lowonganId: number): Promise<BarisLamaran[]> => {
+    if (!Number.isInteger(lowonganId) || lowonganId <= 0) return [];
+    const hasil = await ambilDaftarLamaran({
+      lowonganId,
+      urut: "skor_desc",
+      halaman: 1,
+      ukuranHalaman: 5,
+    });
+    return hasil.lamaran.filter((x) => x.skor_kecocokan !== null);
+  }
+);
+
+/**
+ * Ambil satu lamaran beserta seluruh lampiran, detail tes tertulis, & tahapan lowongan.
  */
 export const ambilDetailLamaran = cache(
-  async (
-    id: number
-  ): Promise<
-    (BarisLamaran & { path_cv: string; persetujuan_data_di: string }) | null
-  > => {
+  async (id: number): Promise<DetailLamaranLengkap | null> => {
     const admin = createClientAdmin();
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -265,7 +431,11 @@ export const ambilDetailLamaran = cache(
         `
         id, nama, email, telepon, status, prioritas, dilamar_di, dikecualikan_metrik,
         path_cv, persetujuan_data_di, lowongan_id,
-        lowongan:lowongan_id(id, judul, unit, slug)
+        cover_letter_teks, path_cover_letter, dokumen_tambahan_json,
+        mode_tes_tertulis, sub_status_tes, instruksi_tes,
+        path_hasil_tes, nama_hasil_tes, hasil_tes_diunggah_di,
+        status_sebelum_ditolak, status_ekstrak_cv, skor_kecocokan, kata_kunci_cocok_json,
+        lowongan:lowongan_id(id, judul, unit, slug, tahapan_aktif)
       `
       )
       .eq("id", id)
@@ -298,21 +468,51 @@ export const ambilDetailLamaran = cache(
       path_cv: string;
       persetujuan_data_di: string;
       lowongan_id: number;
+      cover_letter_teks?: string | null;
+      path_cover_letter?: string | null;
+      dokumen_tambahan_json?: DokumenTambahanItem[] | null;
+      mode_tes_tertulis?: ModeTesTertulis | null;
+      sub_status_tes?: SubStatusTes | null;
+      instruksi_tes?: string | null;
+      path_hasil_tes?: string | null;
+      nama_hasil_tes?: string | null;
+      hasil_tes_diunggah_di?: string | null;
+      status_sebelum_ditolak?: string | null;
+      status_ekstrak_cv?: string | null;
+      skor_kecocokan?: number | string | null;
+      kata_kunci_cocok_json?: string[] | null;
       lowongan:
-        | { id: number; judul: string; unit: string | null; slug: string | null }
+        | {
+            id: number;
+            judul: string;
+            unit: string | null;
+            slug: string | null;
+            tahapan_aktif?: string[] | null;
+          }
         | null;
     };
 
     const lowongan = Array.isArray(data.lowongan)
       ? data.lowongan[0]
       : data.lowongan;
+    const dokumenTambahan = Array.isArray(data.dokumen_tambahan_json)
+      ? data.dokumen_tambahan_json
+      : [];
+    const skorAngka =
+      data.skor_kecocokan !== null && data.skor_kecocokan !== undefined
+        ? Number(data.skor_kecocokan)
+        : null;
+    const tahapanLowongan =
+      Array.isArray(lowongan?.tahapan_aktif) && lowongan.tahapan_aktif.length > 0
+        ? lowongan.tahapan_aktif.map(normalisasiStatusRekrutmen)
+        : [...STATUS_REKRUTMEN];
 
     return {
       id: data.id,
       nama: data.nama,
       email: data.email,
       telepon: data.telepon,
-      status: data.status,
+      status: normalisasiStatusRekrutmen(data.status),
       prioritas: normalisasiPrioritas(data.prioritas),
       dilamar_di: data.dilamar_di,
       dikecualikan_metrik: data.dikecualikan_metrik,
@@ -322,6 +522,28 @@ export const ambilDetailLamaran = cache(
       judulLowongan: lowongan?.judul ?? "Lowongan dihapus",
       unitLowongan: lowongan?.unit ?? null,
       slugLowongan: lowongan?.slug ?? null,
+      cover_letter_teks: data.cover_letter_teks ?? null,
+      path_cover_letter: data.path_cover_letter ?? null,
+      dokumen_tambahan: dokumenTambahan,
+      mode_tes_tertulis: data.mode_tes_tertulis ?? null,
+      sub_status_tes: data.sub_status_tes ?? null,
+      instruksi_tes: data.instruksi_tes ?? null,
+      path_hasil_tes: data.path_hasil_tes ?? null,
+      nama_hasil_tes: data.nama_hasil_tes ?? null,
+      hasil_tes_diunggah_di: data.hasil_tes_diunggah_di ?? null,
+      status_sebelum_ditolak: data.status_sebelum_ditolak ?? null,
+      ada_cover_letter: Boolean(
+        data.path_cover_letter || data.cover_letter_teks?.trim()
+      ),
+      jumlah_dokumen_tambahan: dokumenTambahan.length,
+      ada_hasil_tes: Boolean(data.path_hasil_tes),
+      status_ekstrak_cv: normalisasiStatusEkstrak(data.status_ekstrak_cv),
+      skor_kecocokan:
+        skorAngka !== null && Number.isFinite(skorAngka) ? skorAngka : null,
+      kata_kunci_cocok: Array.isArray(data.kata_kunci_cocok_json)
+        ? data.kata_kunci_cocok_json
+        : [],
+      tahapanLowongan,
     };
   }
 );
@@ -371,6 +593,7 @@ export const ambilStatistikLamaran = cache(async (): Promise<StatistikLamaran> =
       | null;
   }> = [];
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const hasilLengkap = await (admin as any)
     .from("lamaran")
     .select(
@@ -591,6 +814,7 @@ export const ambilMetrikRekrutmen = cache(
         | null;
     }> = [];
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const hasil = await (admin as any)
       .from("lamaran")
       .select(

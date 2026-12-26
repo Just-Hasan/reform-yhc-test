@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/input";
 import { FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -26,6 +28,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DEFINISI_TAHAP_REKRUTMEN,
+  STATUS_REKRUTMEN,
+  TAHAPAN_OPSIONAL_LOWONGAN,
+  TAHAPAN_WAJIB_LOWONGAN,
+  type StatusRekrutmen,
+} from "@/lib/rekrutmen/tahapan";
 import { SaranUnit } from "./saran-unit";
 import {
   createJobPosting,
@@ -117,6 +126,25 @@ export function FormLowongan({
   const [berakhirPada, setBerakhirPada] = useState(
     lowongan?.berakhirPada ?? ""
   );
+  const [tahapanAktif, setTahapanAktif] = useState<StatusRekrutmen[]>(() => {
+    const awal = lowongan?.tahapanAktif;
+    if (Array.isArray(awal) && awal.length > 0) {
+      const set = new Set<string>([...TAHAPAN_WAJIB_LOWONGAN, ...awal]);
+      return STATUS_REKRUTMEN.filter((t) => set.has(t));
+    }
+    return [...STATUS_REKRUTMEN];
+  });
+
+  const toggleTahapOpsional = (kode: StatusRekrutmen) => {
+    setTahapanAktif((prev) => {
+      const sudahAda = prev.includes(kode);
+      const setBaru = new Set(prev);
+      if (sudahAda) setBaru.delete(kode);
+      else setBaru.add(kode);
+      for (const wajib of TAHAPAN_WAJIB_LOWONGAN) setBaru.add(wajib);
+      return STATUS_REKRUTMEN.filter((t) => setBaru.has(t));
+    });
+  };
 
   const [isDirty, setIsDirty] = useState(false);
 
@@ -141,6 +169,7 @@ export function FormLowongan({
     tanggalRequisisi,
     jumlahPosisi,
     berakhirPada,
+    tahapanAktif,
   ]);
 
   useEffect(() => {
@@ -177,6 +206,7 @@ export function FormLowongan({
       tanggalRequisisiDisetujui: tanggalRequisisi || null,
       jumlahPosisi: parseInt(jumlahPosisi, 10) || 1,
       berakhirPada: berakhirPada || null,
+      tahapanAktif,
     }),
     [
       berakhirPada,
@@ -189,6 +219,7 @@ export function FormLowongan({
       lokasi,
       modelKerja,
       persyaratan,
+      tahapanAktif,
       tampilkanGaji,
       tanggalRequisisi,
       tingkatPengalaman,
@@ -620,7 +651,62 @@ export function FormLowongan({
           </div>
         </section>
 
-        {/* 5. Jadwal & Metrik Rekrutmen */}
+        {/* 5. Tahapan Seleksi Khusus Posisi Ini */}
+        <section className="space-y-4 rounded-xl border bg-card p-5">
+          <div>
+            <h2 className="text-sm font-semibold">Tahapan Seleksi Posisi</h2>
+            <p className="text-xs text-muted-foreground">
+              Sesuaikan tahapan asesmen yang berlaku khusus untuk lowongan ini.
+              Tahap inti selalu aktif, sedangkan tahap asesmen lanjutan dapat
+              diaktifkan sesuai kebutuhan posisi.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                Tahap Inti (Otomatis Aktif)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {TAHAPAN_WAJIB_LOWONGAN.map((kode) => (
+                  <Badge key={kode} variant="secondary" className="text-xs">
+                    {DEFINISI_TAHAP_REKRUTMEN[kode].namaInternal}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                Tahap Asesmen Opsional (Pilih yang Dibutuhkan)
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {TAHAPAN_OPSIONAL_LOWONGAN.map((kode) => {
+                  const def = DEFINISI_TAHAP_REKRUTMEN[kode];
+                  const aktif = tahapanAktif.includes(kode);
+                  return (
+                    <label
+                      key={kode}
+                      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-sm transition-colors ${
+                        aktif
+                          ? "border-primary/50 bg-primary/[0.04]"
+                          : "border-border/70 hover:bg-muted/40"
+                      }`}
+                    >
+                      <Checkbox
+                        checked={aktif}
+                        onCheckedChange={() => toggleTahapOpsional(kode)}
+                      />
+                      <span className="font-medium">{def.namaInternal}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 6. Jadwal & Metrik Rekrutmen */}
         <section className="space-y-4 rounded-xl border bg-card p-5">
           <div>
             <h2 className="text-sm font-semibold">Jadwal & Requisisi</h2>
