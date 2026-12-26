@@ -9,9 +9,12 @@ import { headers } from "next/headers";
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { createClientAdmin, type KlienAdmin } from "@/lib/supabase/admin";
 import {
+  hitungJumlahKata,
   MAKS_JUMLAH_DOKUMEN_TAMBAHAN,
+  MAKS_KATA_COVER_LETTER,
   MAKS_UKURAN_BERKAS_LAMARAN,
   MIME_DOKUMEN_TAMBAHAN_DIIZINKAN,
+  MIN_KATA_COVER_LETTER,
   skemaLamaranInput,
 } from "@/lib/schemas/lamaran";
 import { kirimEmailKonfirmasiLamaran } from "@/lib/email/notifikasi-lamaran";
@@ -318,7 +321,7 @@ export async function applyToJob(
     };
   }
 
-  // Cover letter PDF (opsional)
+  // Cover letter wajib: boleh ditulis langsung (min 20 karakter) atau diunggah dalam format PDF
   const rawCoverFile = formData.get("coverLetterFile");
   let coverLetterBuffer: Buffer | null = null;
   if (adalahBerkas(rawCoverFile) && rawCoverFile.size > 0) {
@@ -338,6 +341,30 @@ export async function applyToJob(
       };
     }
     coverLetterBuffer = buf;
+  }
+
+  const jumlahKataCover = hitungJumlahKata(coverLetterTeks);
+  if (!coverLetterBuffer) {
+    if (jumlahKataCover < MIN_KATA_COVER_LETTER) {
+      return {
+        berhasil: false,
+        galat: `Cover Letter minimal ${MIN_KATA_COVER_LETTER} kata`,
+        detail: {
+          coverLetterTeks: `Cover Letter wajib minimal ${MIN_KATA_COVER_LETTER} kata (saat ini ${jumlahKataCover} kata; panjang ideal 250–300 kata) atau unggah berkas PDF.`,
+          coverLetterFile:
+            "Cover Letter wajib diunggah (format PDF) atau tulis langsung minimal 200 kata.",
+        },
+      };
+    }
+    if (jumlahKataCover > MAKS_KATA_COVER_LETTER) {
+      return {
+        berhasil: false,
+        galat: `Cover Letter maksimal ${MAKS_KATA_COVER_LETTER} kata`,
+        detail: {
+          coverLetterTeks: `Cover Letter maksimal ${MAKS_KATA_COVER_LETTER} kata (saat ini ${jumlahKataCover} kata). Ringkas menjadi 3–4 paragraf atau unggah berkas PDF.`,
+        },
+      };
+    }
   }
 
   // Dokumen tambahan multi-file (opsional, maks 5 file)
