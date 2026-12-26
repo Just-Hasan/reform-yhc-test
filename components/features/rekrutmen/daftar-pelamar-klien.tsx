@@ -2,10 +2,11 @@
 
 /**
  * Daftar pelamar berbasis pencarian & paginasi server-side (Postgres `range` + GIN `pg_trgm`):
- * - Filter: Status, Prioritas Kandidat, Lowongan, Urutkan (termasuk Prioritas Tertinggi), & Search debounced
- * - Quick View CV langsung dari kartu pelamar
- * - Banner "Ada lamaran baru masuk" via bus Realtime agar paginasi tidak meloncat / race-condition
- * - Bulk actions: WhatsApp, Ubah Status (+ email), Ubah Prioritas, Unduh CV (.zip), & Hapus Massal
+ * - Pipeline Funnel Strip (10 tahap HRMS berhitung) untuk menyaring 700+ pelamar dalam 1 klik
+ * - Mode Tabel (default) & Mode Kartu
+ * - Panel Top 5 Kandidat Paling Sesuai (CV Matching ATS + Scan OCR Non-ATS) saat lowongan dipilih
+ * - Quick View CV langsung dari baris/kartu + Banner Real-Time anti race-condition paginasi
+ * - Bulk actions: Prioritas Bintang, WhatsApp, Ubah Status 10 tahap (+ Tes Online / Email), Unduh Berkas berfolder (.zip), & Hapus Massal
  */
 
 import {
@@ -16,20 +17,27 @@ import {
   useState,
   useTransition,
 } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BellRing,
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
   Inbox,
+  Info,
+  LayoutGrid,
   Loader2,
   Mail,
   MessageCircle,
   RefreshCw,
   Search,
+  Sparkles,
   Star,
+  Table2,
   Trash2,
+  Trophy,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +45,7 @@ import { toast } from "sonner";
 import { DialogPreviewCv } from "./dialog-preview-cv";
 import { DialogWhatsappPelamar } from "./dialog-whatsapp-pelamar";
 import { KartuPelamar } from "./kartu-pelamar";
+import { TabelPelamar } from "./tabel-pelamar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -62,7 +71,17 @@ import {
   type PrioritasKandidat,
 } from "@/lib/status";
 import {
+  DEFINISI_TAHAP_REKRUTMEN,
+  LABEL_SUB_STATUS_TES,
+  STATUS_REKRUTMEN,
+  SUB_STATUS_TES,
+  type ModeTesTertulis,
+  type StatusRekrutmen,
+  type SubStatusTes,
+} from "@/lib/rekrutmen/tahapan";
+import {
   hapusBanyakLamaran,
+  hitungUlangKecocokanCvLowongan,
   ubahBanyakPrioritasLamaran,
   ubahBanyakStatusLamaran,
   ubahPrioritasLamaran,
@@ -70,6 +89,7 @@ import {
 import { langgananEventNotifikasi } from "@/lib/notifikasi/bus-klien";
 import type {
   BarisLamaran,
+  HitunganPerTahap,
   UrutanLamaran,
 } from "@/lib/supabase/queries/lamaran";
 
@@ -77,23 +97,18 @@ const UKURAN_HALAMAN_DEFAULT = 12;
 
 const LABEL_URUT: Record<UrutanLamaran, string> = {
   terbaru: "Terbaru",
+  skor_desc: "Kecocokan CV Tertinggi",
   prioritas_desc: "Prioritas Dulu",
   terlama: "Terlama",
   nama_asc: "Nama A–Z",
   nama_desc: "Nama Z–A",
 };
 
-const STATUS_DEFAULT_EMAIL = new Set([
-  "wawancara",
-  "ditawarkan",
-  "diterima",
-  "ditolak",
-]);
-
 interface DaftarPelamarKlienProps {
   lamaranAwal: BarisLamaran[];
   totalAwal: number;
   totalHalamanAwal: number;
+  hitunganTahapAwal: HitunganPerTahap;
   ukuranHalaman?: number;
   daftarLowongan: { id: number; judul: string }[];
   onTotalBerubah?: (totalBaru: number) => void;
@@ -105,6 +120,8 @@ interface ResponDaftarPelamar {
   halaman: number;
   ukuranHalaman: number;
   totalHalaman: number;
+  hitunganTahap?: HitunganPerTahap;
+  top5?: BarisLamaran[];
   galat?: string;
 }
 
@@ -112,6 +129,7 @@ export function DaftarPelamarKlien({
   lamaranAwal,
   totalAwal,
   totalHalamanAwal,
+  hitunganTahapAwal,
   ukuranHalaman = UKURAN_HALAMAN_DEFAULT,
   daftarLowongan,
   onTotalBerubah,
@@ -125,7 +143,14 @@ export function DaftarPelamarKlien({
   const [totalHalaman, setTotalHalaman] = useState<number>(
     Math.max(1, totalHalamanAwal)
   );
+  const [hitunganTahap, setHitunganTahap] =
+    useState<HitunganPerTahap>(hitunganTahapAwal);
+  const [top5Kandidat, setTop5Kandidat] = useState<BarisLamaran[]>([]);
   const [sedangMuat, setSedangMuat] = useState(false);
+  const [sedangAnalisisCv, setSedangAnalisisCv] = useState(false);
+
+  // Mode tampilan: tabel (default) atau kartu
+  const [modeTampilan, setModeTampilan] = useState<"tabel" | "kartu">("tabel");
 
   // State filter & paginasi
   const [pencarianInput, setPencarianInput] = useState("");
@@ -151,7 +176,12 @@ export function DaftarPelamarKlien({
 
   // Dialog Bulk Status
   const [bulkStatusOpen, setBulkStatusOpen] = useState(false);
-  const [targetStatus, setTargetStatus] = useState("wawancara");
+  const [targetStatus, setTargetStatus] =
+    useState<StatusRekrutmen>("wawancara_1");
+  const [targetModeTes, setTargetModeTes] = useState<ModeTesTertulis>("online");
+  const [targetSubStatusTes, setTargetSubStatusTes] =
+    useState<SubStatusTes>("menunggu_upload");
+  const [targetInstruksiTes, setTargetInstruksiTes] = useState("");
   const [catatanStatus, setCatatanStatus] = useState("");
   const [kirimEmail, setKirimEmail] = useState(true);
 
@@ -222,8 +252,17 @@ export function DaftarPelamarKlien({
         setDataHalaman(data.lamaran);
         setTotalData(data.total);
         setTotalHalaman(Math.max(1, data.totalHalaman));
+        if (data.hitunganTahap) {
+          setHitunganTahap(data.hitunganTahap);
+        }
+        setTop5Kandidat(Array.isArray(data.top5) ? data.top5 : []);
         setSelectedIds(new Set());
-        if (!pencarianAktif && status === "semua" && prioritas === "semua" && lowonganId === "semua") {
+        if (
+          !pencarianAktif &&
+          status === "semua" &&
+          prioritas === "semua" &&
+          lowonganId === "semua"
+        ) {
           onTotalBerubah?.(data.total);
         }
       } catch (err) {
@@ -247,7 +286,7 @@ export function DaftarPelamarKlien({
     ]
   );
 
-  // Trigger query server setiap kali filter/search/halaman/urut berubah (skip render awal karena sudah dari SSR)
+  // Trigger query server setiap kali filter/search/halaman/urut berubah
   useEffect(() => {
     if (!sudahMountRef.current) {
       sudahMountRef.current = true;
@@ -256,7 +295,7 @@ export function DaftarPelamarKlien({
     void muatHalaman();
   }, [muatHalaman]);
 
-  // Dengarkan sinyal `lamaran_baru` dari Lonceng Realtime -> tampilkan banner tanpa menggeser halaman
+  // Dengarkan sinyal `lamaran_baru` dari Lonceng Realtime -> tampilkan banner
   useEffect(() => {
     return langgananEventNotifikasi((ev) => {
       if (ev.tipe !== "lamaran_baru") return;
@@ -294,6 +333,24 @@ export function DaftarPelamarKlien({
     router.refresh();
   };
 
+  const handleAnalisisCvLowongan = async () => {
+    const idLow = Number(lowonganId);
+    if (!Number.isInteger(idLow) || idLow <= 0) return;
+
+    setSedangAnalisisCv(true);
+    try {
+      const hasil = await hitungUlangKecocokanCvLowongan(idLow);
+      if (!hasil.berhasil) {
+        toast.error(hasil.galat);
+        return;
+      }
+      toast.success(hasil.pesan ?? "Analisis kecocokan CV selesai.");
+      void muatHalaman();
+    } finally {
+      setSedangAnalisisCv(false);
+    }
+  };
+
   const toggleSelect = useCallback((id: number) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -319,7 +376,7 @@ export function DaftarPelamarKlien({
     });
   };
 
-  // Ubah prioritas 1 kandidat langsung dari kartu (optimistik)
+  // Ubah prioritas 1 kandidat langsung dari kartu/tabel (optimistik)
   const handleUbahPrioritasSatu = useCallback(
     (id: number, prioritasBaru: PrioritasKandidat) => {
       let lama: PrioritasKandidat = "normal";
@@ -371,12 +428,12 @@ export function DaftarPelamarKlien({
     });
   };
 
-  // Bulk Unduh CV (.zip)
+  // Bulk Unduh Berkas (.zip berfolder per kandidat)
   const handleUnduhCvMassal = async () => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
     if (ids.length > 50) {
-      toast.error("Maksimal 50 CV dapat diunduh sekaligus dalam satu ZIP.");
+      toast.error("Maksimal 50 kandidat dapat diunduh sekaligus dalam satu ZIP.");
       return;
     }
 
@@ -392,7 +449,7 @@ export function DaftarPelamarKlien({
         const err = (await res.json().catch(() => null)) as {
           galat?: string;
         } | null;
-        toast.error(err?.galat ?? "Gagal mengunduh arsip CV.");
+        toast.error(err?.galat ?? "Gagal mengunduh arsip berkas.");
         return;
       }
 
@@ -402,15 +459,17 @@ export function DaftarPelamarKlien({
       const disposition = res.headers.get("Content-Disposition") ?? "";
       const match = disposition.match(/filename="([^"]+)"/);
       a.href = url;
-      a.download = match?.[1] ?? "cv-pelamar.zip";
+      a.download = match?.[1] ?? "berkas-pelamar.zip";
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
 
-      toast.success(`${ids.length} CV berhasil dikemas dan diunduh (.zip).`);
+      toast.success(
+        `Berkas ${ids.length} kandidat berhasil dikemas per folder (.zip).`
+      );
     } catch {
-      toast.error("Terjadi kesalahan jaringan saat mengunduh CV.");
+      toast.error("Terjadi kesalahan jaringan saat mengunduh arsip.");
     } finally {
       setSedangUnduhZip(false);
     }
@@ -425,6 +484,14 @@ export function DaftarPelamarKlien({
       const res = await ubahBanyakStatusLamaran(ids, targetStatus, {
         kirimEmail,
         catatan: catatanStatus.trim() || null,
+        modeTesTertulis:
+          targetStatus === "tes_tertulis" ? targetModeTes : null,
+        subStatusTes:
+          targetStatus === "tes_tertulis" ? targetSubStatusTes : null,
+        instruksiTes:
+          targetStatus === "tes_tertulis"
+            ? targetInstruksiTes.trim() || null
+            : null,
       });
 
       if (!res.berhasil) {
@@ -435,6 +502,7 @@ export function DaftarPelamarKlien({
       toast.success(res.pesan ?? "Status pelamar diperbarui.");
       setBulkStatusOpen(false);
       setCatatanStatus("");
+      setTargetInstruksiTes("");
       setSelectedIds(new Set());
       void muatHalaman();
       router.refresh();
@@ -463,7 +531,10 @@ export function DaftarPelamarKlien({
   };
 
   const awalTampil = totalData === 0 ? 0 : (halaman - 1) * ukuranHalaman + 1;
-  const akhirTampil = Math.min(totalData, (halaman - 1) * ukuranHalaman + dataHalaman.length);
+  const akhirTampil = Math.min(
+    totalData,
+    (halaman - 1) * ukuranHalaman + dataHalaman.length
+  );
 
   return (
     <div className="space-y-4">
@@ -484,7 +555,66 @@ export function DaftarPelamarKlien({
         </div>
       )}
 
-      {/* Bar Filter & Urutkan */}
+      {/* Pipeline Funnel Strip — 10 Tahap HRMS + Semua (skala 700+ pelamar) */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            setStatus("semua");
+            setHalaman(1);
+          }}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+            status === "semua"
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-card text-muted-foreground hover:bg-muted"
+          }`}
+        >
+          <span>Semua</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+              status === "semua"
+                ? "bg-primary-foreground/20 text-primary-foreground"
+                : "bg-muted text-foreground"
+            }`}
+          >
+            {hitunganTahap.semua}
+          </span>
+        </button>
+
+        {STATUS_REKRUTMEN.map((kode) => {
+          const def = DEFINISI_TAHAP_REKRUTMEN[kode];
+          const jumlah = hitunganTahap.perStatus[kode] ?? 0;
+          const aktif = status === kode;
+          return (
+            <button
+              key={kode}
+              type="button"
+              onClick={() => {
+                setStatus(kode);
+                setHalaman(1);
+              }}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                aktif
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:bg-muted"
+              }`}
+            >
+              <span>{def.namaSingkat}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                  aktif
+                    ? "bg-primary-foreground/20 text-primary-foreground"
+                    : "bg-muted text-foreground"
+                }`}
+              >
+                {jumlah}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Bar Filter, Urutkan & Toggle Mode Tabel / Kartu */}
       <div className="flex flex-col gap-3">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -512,29 +642,29 @@ export function DaftarPelamarKlien({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Filter Status */}
+          {/* Filter Lowongan */}
           <Select
-            value={status}
+            value={lowonganId}
             onValueChange={(nilai) => {
               if (!nilai) return;
-              setStatus(nilai);
+              setLowonganId(nilai);
               setHalaman(1);
             }}
           >
-            <SelectTrigger className="w-[155px]">
+            <SelectTrigger className="w-[220px]">
               <SelectValue>
                 {(val: string | null) =>
                   !val || val === "semua"
-                    ? "Semua Status"
-                    : (LABEL_STATUS_LAMARAN[val] ?? val)
+                    ? "Semua Lowongan"
+                    : (petaLowongan.get(val) ?? `Lowongan #${val}`)
                 }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="semua">Semua Status</SelectItem>
-              {Object.entries(LABEL_STATUS_LAMARAN).map(([nilai, label]) => (
-                <SelectItem key={nilai} value={nilai}>
-                  {label}
+              <SelectItem value="semua">Semua Lowongan</SelectItem>
+              {daftarLowongan.map((lowongan) => (
+                <SelectItem key={lowongan.id} value={String(lowongan.id)}>
+                  {lowongan.judul}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -564,34 +694,6 @@ export function DaftarPelamarKlien({
             Prioritas
           </Button>
 
-          {/* Filter Lowongan */}
-          <Select
-            value={lowonganId}
-            onValueChange={(nilai) => {
-              if (!nilai) return;
-              setLowonganId(nilai);
-              setHalaman(1);
-            }}
-          >
-            <SelectTrigger className="w-[200px]">
-              <SelectValue>
-                {(val: string | null) =>
-                  !val || val === "semua"
-                    ? "Semua Lowongan"
-                    : (petaLowongan.get(val) ?? `Lowongan #${val}`)
-                }
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="semua">Semua Lowongan</SelectItem>
-              {daftarLowongan.map((lowongan) => (
-                <SelectItem key={lowongan.id} value={String(lowongan.id)}>
-                  {lowongan.judul}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
           {/* Urutkan */}
           <Select
             value={urut}
@@ -601,7 +703,7 @@ export function DaftarPelamarKlien({
               setHalaman(1);
             }}
           >
-            <SelectTrigger className="w-[165px]">
+            <SelectTrigger className="w-[185px]">
               <SelectValue>
                 {(val: string | null) =>
                   val ? (LABEL_URUT[val as UrutanLamaran] ?? val) : "Terbaru"
@@ -630,14 +732,147 @@ export function DaftarPelamarKlien({
             </Button>
           )}
 
-          {sedangMuat && (
-            <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Loader2 className="size-3.5 animate-spin" />
-              Memuat...
-            </span>
-          )}
+          {/* Toggle Mode Tabel / Kartu */}
+          <div className="ml-auto flex items-center gap-2">
+            {sedangMuat && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" />
+                Memuat...
+              </span>
+            )}
+            <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+              <button
+                type="button"
+                onClick={() => setModeTampilan("tabel")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  modeTampilan === "tabel"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Table2 className="size-3.5" />
+                Tabel
+              </button>
+              <button
+                type="button"
+                onClick={() => setModeTampilan("kartu")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  modeTampilan === "kartu"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid className="size-3.5" />
+                Kartu
+              </button>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Panel Top 5 Kandidat Paling Sesuai (ketika filter Lowongan dipilih) */}
+      {lowonganId !== "semua" && (
+        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.03] p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                <Trophy className="size-4" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold">
+                  Top 5 Kandidat Paling Sesuai —{" "}
+                  {petaLowongan.get(lowonganId) ?? `Lowongan #${lowonganId}`}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Pencocokan otomatis isi CV & Cover Letter terhadap deskripsi
+                  serta persyaratan lowongan (ATS & hasil OCR Non-ATS).
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleAnalisisCvLowongan}
+              disabled={sedangAnalisisCv}
+            >
+              {sedangAnalisisCv ? (
+                <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="mr-1.5 size-3.5 text-emerald-600" />
+              )}
+              {sedangAnalisisCv
+                ? "Menganalisis CV..."
+                : "Analisis / Hitung Ulang CV"}
+            </Button>
+          </div>
+
+          {top5Kandidat.length > 0 ? (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              {top5Kandidat.map((kandidat, idx) => (
+                <div
+                  key={kandidat.id}
+                  className="flex flex-col justify-between gap-2 rounded-lg border bg-card p-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-semibold text-muted-foreground">
+                        #{idx + 1}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                        <Sparkles className="size-2.5" />
+                        {kandidat.skor_kecocokan ?? 0}%
+                      </span>
+                    </div>
+                    <Link
+                      href={`/rekrutmen/pelamar/${kandidat.id}`}
+                      className="block truncate text-xs font-semibold hover:text-primary hover:underline"
+                    >
+                      {kandidat.nama}
+                    </Link>
+                    {kandidat.kata_kunci_cocok.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {kandidat.kata_kunci_cocok.slice(0, 4).map((kata) => (
+                          <span
+                            key={kata}
+                            className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                          >
+                            {kata}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between border-t pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewCvPelamar(kandidat)}
+                      className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                    >
+                      <Eye className="size-3" />
+                      CV
+                    </button>
+                    <Link
+                      href={`/rekrutmen/pelamar/${kandidat.id}`}
+                      className="text-[11px] font-medium text-primary hover:underline"
+                    >
+                      Detail
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Belum ada skor kecocokan CV untuk lowongan ini. Klik{" "}
+              <span className="font-medium text-foreground">
+                Analisis / Hitung Ulang CV
+              </span>{" "}
+              untuk memindai CV pelamar yang sudah masuk.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Bulk Action Bar */}
       {dataHalaman.length > 0 && (
@@ -706,8 +941,10 @@ export function DaftarPelamarKlien({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  setTargetStatus("wawancara");
-                  setKirimEmail(STATUS_DEFAULT_EMAIL.has("wawancara"));
+                  setTargetStatus("wawancara_1");
+                  setKirimEmail(
+                    DEFINISI_TAHAP_REKRUTMEN.wawancara_1.emailDefaultAktif
+                  );
                   setBulkStatusOpen(true);
                 }}
                 disabled={isPending}
@@ -726,7 +963,7 @@ export function DaftarPelamarKlien({
                 ) : (
                   <Download className="mr-1.5 size-3.5" />
                 )}
-                Unduh CV (.zip)
+                Unduh Berkas (.zip)
               </Button>
               <Button
                 variant="destructive"
@@ -749,7 +986,7 @@ export function DaftarPelamarKlien({
         </div>
       )}
 
-      {/* Daftar Kartu */}
+      {/* Daftar Pelamar: Mode Tabel atau Mode Kartu */}
       {dataHalaman.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed py-16 text-center">
           <div className="flex size-12 items-center justify-center rounded-full bg-muted">
@@ -766,13 +1003,31 @@ export function DaftarPelamarKlien({
         </div>
       ) : (
         <div className={sedangMuat ? "opacity-60 transition-opacity" : ""}>
-          <KartuPelamar
-            pelamar={dataHalaman}
-            selectedIds={selectedIds}
-            onToggleSelect={toggleSelect}
-            onQuickViewCv={(item) => setPreviewCvPelamar(item)}
-            onUbahPrioritas={handleUbahPrioritasSatu}
-          />
+          {modeTampilan === "tabel" ? (
+            <TabelPelamar
+              pelamar={dataHalaman}
+              selectedIds={selectedIds}
+              semuaTerpilih={semuaHalamanTerpilih}
+              onTogglePilihSemua={togglePilihHalaman}
+              onToggleSelect={toggleSelect}
+              onQuickViewCv={(item) => setPreviewCvPelamar(item)}
+              onUbahPrioritas={handleUbahPrioritasSatu}
+              onOcrSelesai={() => {
+                void muatHalaman();
+              }}
+            />
+          ) : (
+            <KartuPelamar
+              pelamar={dataHalaman}
+              selectedIds={selectedIds}
+              onToggleSelect={toggleSelect}
+              onQuickViewCv={(item) => setPreviewCvPelamar(item)}
+              onUbahPrioritas={handleUbahPrioritasSatu}
+              onOcrSelesai={() => {
+                void muatHalaman();
+              }}
+            />
+          )}
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
@@ -817,7 +1072,7 @@ export function DaftarPelamarKlien({
         }}
       />
 
-      {/* Dialog Bulk Ubah Status */}
+      {/* Dialog Bulk Ubah Status (10 Tahap HRMS) */}
       <Dialog open={bulkStatusOpen} onOpenChange={setBulkStatusOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -830,13 +1085,16 @@ export function DaftarPelamarKlien({
 
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>Status Tujuan</Label>
+              <Label>Tahap Tujuan</Label>
               <Select
                 value={targetStatus}
                 onValueChange={(v) => {
                   if (!v) return;
-                  setTargetStatus(v);
-                  setKirimEmail(STATUS_DEFAULT_EMAIL.has(v));
+                  const kode = v as StatusRekrutmen;
+                  setTargetStatus(kode);
+                  setKirimEmail(
+                    DEFINISI_TAHAP_REKRUTMEN[kode]?.emailDefaultAktif ?? true
+                  );
                 }}
               >
                 <SelectTrigger className="w-full">
@@ -847,14 +1105,108 @@ export function DaftarPelamarKlien({
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(LABEL_STATUS_LAMARAN).map(([nilai, label]) => (
-                    <SelectItem key={nilai} value={nilai}>
-                      {label}
+                  {STATUS_REKRUTMEN.map((kode) => (
+                    <SelectItem key={kode} value={kode}>
+                      {DEFINISI_TAHAP_REKRUTMEN[kode].namaInternal}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-muted-foreground">
+                Di portal publik tampil sebagai:{" "}
+                <span className="font-medium text-foreground">
+                  {DEFINISI_TAHAP_REKRUTMEN[targetStatus].parentLabel}
+                </span>
+              </p>
             </div>
+
+            {targetStatus === "tes_tertulis" && (
+              <div className="space-y-2.5 rounded-lg border border-indigo-500/25 bg-indigo-500/[0.04] p-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Mode Tes</Label>
+                    <Select
+                      value={targetModeTes}
+                      onValueChange={(v) => {
+                        if (v === "online" || v === "offline")
+                          setTargetModeTes(v);
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue>
+                          {(v: string | null) =>
+                            v === "offline" ? "Offline" : "Online"
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="online">Online</SelectItem>
+                        <SelectItem value="offline">Offline</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">Sub-Status</Label>
+                    <Select
+                      value={targetSubStatusTes}
+                      onValueChange={(v) => {
+                        if (
+                          v &&
+                          (SUB_STATUS_TES as readonly string[]).includes(v)
+                        ) {
+                          setTargetSubStatusTes(v as SubStatusTes);
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue>
+                          {(v: string | null) =>
+                            v
+                              ? (LABEL_SUB_STATUS_TES[v as SubStatusTes] ?? v)
+                              : "Sub-status"
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SUB_STATUS_TES.map((kode) => (
+                          <SelectItem key={kode} value={kode}>
+                            {LABEL_SUB_STATUS_TES[kode]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {targetModeTes === "online" && (
+                  <div className="space-y-1">
+                    <Label className="text-xs">
+                      Instruksi Tes Online (Opsional)
+                    </Label>
+                    <Textarea
+                      rows={2}
+                      maxLength={800}
+                      value={targetInstruksiTes}
+                      onChange={(e) => setTargetInstruksiTes(e.target.value)}
+                      placeholder="Instruksi atau tautan soal yang akan muncul di portal lacak kandidat..."
+                      className="text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {targetStatus === "ditolak" && (
+              <div className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/[0.04] p-3 text-xs text-muted-foreground">
+                <Info className="mt-0.5 size-3.5 shrink-0 text-rose-600" />
+                <span>
+                  Ucapan penolakan pada email & halaman lacak akan otomatis
+                  disesuaikan secara personal berdasarkan tahap terakhir
+                  masing-masing kandidat sebelum ditolak.
+                </span>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="bulk-catatan">
@@ -917,9 +1269,9 @@ export function DaftarPelamarKlien({
           <DialogHeader>
             <DialogTitle>Hapus {selectedIds.size} Data Pelamar?</DialogTitle>
             <DialogDescription>
-              Semua lamaran terpilih ({selectedIds.size} kandidat) beserta file
-              CV mereka akan dihapus permanen. Tindakan ini tidak dapat
-              dibatalkan.
+              Semua lamaran terpilih ({selectedIds.size} kandidat) beserta
+              seluruh berkas mereka akan dihapus permanen. Tindakan ini tidak
+              dapat dibatalkan.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

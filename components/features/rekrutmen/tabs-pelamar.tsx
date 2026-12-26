@@ -22,6 +22,7 @@ import { PanelMetrikRekrutmen } from "./panel-metrik-rekrutmen";
 import type {
   BarisLamaran,
   DataMetrikRekrutmen,
+  HitunganPerTahap,
 } from "@/lib/supabase/queries/lamaran";
 
 interface TabsPelamarProps {
@@ -29,6 +30,7 @@ interface TabsPelamarProps {
   lamaranAwal: BarisLamaran[];
   totalAwal: number;
   totalHalamanAwal: number;
+  hitunganTahapAwal: HitunganPerTahap;
   ukuranHalaman: number;
   daftarLowongan: { id: number; judul: string }[];
   metrik: DataMetrikRekrutmen;
@@ -39,6 +41,7 @@ export function TabsPelamar({
   lamaranAwal,
   totalAwal,
   totalHalamanAwal,
+  hitunganTahapAwal,
   ukuranHalaman,
   daftarLowongan,
   metrik,
@@ -66,8 +69,8 @@ export function TabsPelamar({
         </TabsTrigger>
       </TabsList>
 
-      <TabsContent value="daftar" className="space-y-4">
-        <Card>
+      <TabsContent value="daftar" className="min-w-0 space-y-4">
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader>
             <CardTitle className="text-base">Daftar Pelamar</CardTitle>
             <CardDescription>
@@ -80,6 +83,7 @@ export function TabsPelamar({
               lamaranAwal={lamaranAwal}
               totalAwal={totalAwal}
               totalHalamanAwal={totalHalamanAwal}
+              hitunganTahapAwal={hitunganTahapAwal}
               ukuranHalaman={ukuranHalaman}
               daftarLowongan={daftarLowongan}
               onTotalBerubah={setTotalBadge}

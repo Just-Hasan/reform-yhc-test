@@ -18,11 +18,6 @@ export {
   getVapidPublicKey,
 } from "./push-notification";
 export {
-  tambahUlangTahun,
-  updateUlangTahun,
-  hapusUlangTahun,
-} from "./ulang-tahun";
-export {
   tambahKegiatan,
   updateKegiatan,
   hapusKegiatan,

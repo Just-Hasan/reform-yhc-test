@@ -1,8 +1,12 @@
 /**
- * Schema Zod & konstanta domain untuk fitur To-Do List (sebelumnya Follow Up).
+ * Schema Zod & konstanta domain untuk fitur To-Do List & Schedule ala Notion.
  */
 
 import { z } from "zod";
+import {
+  OPSI_REMINDER_TODO,
+  type OpsiReminderTodo,
+} from "@/lib/follow-up/reminder";
 
 export const uuidSchema = z.string().uuid();
 
@@ -34,22 +38,34 @@ export const LABEL_PRIORITAS_TODO: Record<PrioritasTodo, string> = {
   perlu_follow_up: "Perlu Follow Up",
 };
 
+const tanggalIsoSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD");
+
+const waktuHhMmSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Format waktu harus HH:MM");
+
 export const kontenTiptapSchema = z.object({
   type: z.literal("doc"),
   content: z.array(z.any()).default([]),
 });
 
 export const skemaMetadataTodo = z.object({
+  judul: z.string().trim().max(255).nullable().optional(),
+  ringkasan: z.string().max(1000).optional(),
+  visibilitas: z.enum(["pribadi", "publik"]).optional(),
   status: z.enum(STATUS_TODO).optional(),
   prioritas: z.enum(PRIORITAS_TODO).optional(),
   picId: z.string().uuid().nullable().optional(),
   picIds: z.array(z.string().uuid()).max(20).optional(),
   picNama: z.string().trim().max(500).nullable().optional(),
-  tenggat: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD")
-    .nullable()
-    .optional(),
+  tenggat: tanggalIsoSchema.nullable().optional(),
+  tanggalMulai: tanggalIsoSchema.nullable().optional(),
+  tanggalAkhir: tanggalIsoSchema.nullable().optional(),
+  sertakanWaktu: z.boolean().optional(),
+  waktuMulai: waktuHhMmSchema.nullable().optional(),
+  opsiReminder: z.enum(OPSI_REMINDER_TODO).optional(),
 });
 
 export const skemaSimpanFollowUp = z.object({
@@ -63,11 +79,12 @@ export const skemaSimpanFollowUp = z.object({
   picId: z.string().uuid().nullable().optional(),
   picIds: z.array(z.string().uuid()).max(20).optional(),
   picNama: z.string().trim().max(500).nullable().optional(),
-  tenggat: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  tenggat: tanggalIsoSchema.nullable().optional(),
+  tanggalMulai: tanggalIsoSchema.nullable().optional(),
+  tanggalAkhir: tanggalIsoSchema.nullable().optional(),
+  sertakanWaktu: z.boolean().optional(),
+  waktuMulai: waktuHhMmSchema.nullable().optional(),
+  opsiReminder: z.enum(OPSI_REMINDER_TODO).optional(),
 });
 
 export const skemaUbahVisibilitas = z.object({
@@ -106,11 +123,19 @@ export interface TodoItemRingkas {
   pic_ids: string[];
   pic_nama: string | null;
   tenggat: string | null;
+  tanggal_mulai: string | null;
+  tanggal_akhir: string | null;
+  sertakan_waktu: boolean;
+  waktu_mulai: string | null;
+  opsi_reminder: OpsiReminderTodo;
+  remind_at: string | null;
+  reminder_terkirim_pada: string | null;
   profil?: { nama: string };
 }
 
 export interface TodoItemDetail extends TodoItemRingkas {
   isi_json: unknown;
+  isi_teks?: string;
   dibuat_di: string;
 }
 

@@ -7,14 +7,24 @@
  * 2. Resend (`RESEND_API_KEY` + `EMAIL_FROM`) — fallback bila memakai domain sendiri.
  */
 
-import { LABEL_STATUS_LAMARAN } from "@/lib/status";
 import { LOGO_ORGANISASI } from "@/lib/label-karir";
+import {
+  buatPesanPenolakanOtomatis,
+  buatPesanStatusAktif,
+  normalisasiStatusRekrutmen,
+  petakanStatusKePublik,
+  type ModeTesTertulis,
+  type SubStatusTes,
+} from "@/lib/rekrutmen/tahapan";
 
 export interface PenerimaNotifikasiStatus {
   email: string;
   nama: string;
   judulLowongan: string;
   statusBaru: string;
+  statusSebelumnya?: string | null;
+  modeTesTertulis?: ModeTesTertulis | null;
+  subStatusTes?: SubStatusTes | null;
   kodeLacak?: string | null;
   catatan?: string | null;
 }
@@ -27,19 +37,8 @@ interface PesanEmail {
   html: string;
 }
 
-const PESAN_PER_STATUS: Record<string, string> = {
-  ditinjau:
-    "Lamaran Anda saat ini sedang dalam tahap peninjauan oleh tim Human Capital kami.",
-  wawancara:
-    "Selamat! Anda melaju ke tahap Wawancara. Tim Human Capital kami akan segera menghubungi Anda untuk penjadwalan.",
-  ditawarkan:
-    "Selamat! Anda masuk ke tahap Penawaran (Offering). Tim kami akan menghubungi Anda dengan rincian lebih lanjut.",
-  diterima:
-    "Selamat! Anda dinyatakan Diterima untuk posisi ini. Tim Human Capital akan segera menghubungi Anda untuk proses onboarding.",
-  ditolak:
-    "Terima kasih atas ketertarikan dan waktu yang Anda luangkan. Untuk saat ini kami belum dapat melanjutkan lamaran Anda ke tahap berikutnya. Semoga sukses di kesempatan mendatang.",
-  baru: "Lamaran Anda telah tercatat dalam sistem kami.",
-};
+const PESAN_KONTEKS_DEFAULT =
+  "Terima kasih telah mengikuti proses rekrutmen di Yayasan Hasnur Centre.";
 
 function escapeHtml(teks: string): string {
   return teks
@@ -321,10 +320,16 @@ export async function kirimNotifikasiStatusLamaran(
   dilewatiKarenaKonfigurasi: boolean;
 }> {
   const pesanList: PesanEmail[] = penerima.map((p) => {
-    const label = LABEL_STATUS_LAMARAN[p.statusBaru] ?? p.statusBaru;
+    const statusNorm = normalisasiStatusRekrutmen(p.statusBaru);
+    const pemetaanPublik = petakanStatusKePublik(statusNorm);
+    const label = pemetaanPublik.badgeLabel;
     const deskripsi =
-      PESAN_PER_STATUS[p.statusBaru] ??
-      `Status lamaran Anda saat ini: ${label}.`;
+      statusNorm === "ditolak"
+        ? buatPesanPenolakanOtomatis(p.statusSebelumnya, p.judulLowongan)
+        : buatPesanStatusAktif(statusNorm, p.judulLowongan, {
+            modeTes: p.modeTesTertulis,
+            subStatusTes: p.subStatusTes,
+          }) || PESAN_KONTEKS_DEFAULT;
     const tautan = bangunTautanLacak(p.kodeLacak);
 
     const teksBagian = [

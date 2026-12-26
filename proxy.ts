@@ -44,7 +44,6 @@ const RUTE_DILINDUNGI = [
   "/pengaturan",
   "/kategori",
   "/kegiatan",
-  "/ulang-tahun",
   "/pengingat",
   "/rekrutmen",
   "/sesi-satu-satu",

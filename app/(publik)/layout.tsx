@@ -5,6 +5,7 @@
 import Image from "next/image";
 import { LOGO_ORGANISASI, NAMA_ORGANISASI } from "@/lib/label-karir";
 import { NavbarPublik } from "@/components/layouts/navbar-publik";
+import { DialogPeringatanRekrutmen } from "@/components/features/karir/dialog-peringatan-rekrutmen";
 
 export default function LayoutPublik({
   children,
@@ -21,6 +22,7 @@ export default function LayoutPublik({
       </a>
 
       <NavbarPublik />
+      <DialogPeringatanRekrutmen />
 
       <main id="konten" className="flex-1">
         {children}

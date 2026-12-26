@@ -23,10 +23,15 @@ export const LABEL_JENIS_PEKERJAAN: Record<string, string> = {
 };
 
 export const LABEL_STATUS_LAMARAN: Record<string, string> = {
-  baru: "Baru",
-  ditinjau: "Sudah Ditinjau",
-  wawancara: "Wawancara",
-  ditawarkan: "Ditawarkan",
+  baru: "Apply",
+  ditinjau: "Ditinjau",
+  tes_tertulis: "Tes Tertulis",
+  wawancara: "Wawancara Tahap 1",
+  wawancara_1: "Wawancara Tahap 1",
+  wawancara_2: "Wawancara Tahap 2",
+  psikotest: "Psikotest",
+  wawancara_manajemen: "Wawancara Manajemen",
+  ditawarkan: "Offering",
   diterima: "Diterima",
   ditolak: "Ditolak",
 };
@@ -47,10 +52,15 @@ export const KELAS_STATUS_PERSETUJUAN: Record<string, string> = {
 export const KELAS_STATUS_LAMARAN: Record<string, string> = {
   baru: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
   ditinjau: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  wawancara: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  ditawarkan: "bg-teal-500/10 text-teal-700 dark:text-teal-300",
-  diterima: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  ditolak: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  tes_tertulis: "bg-indigo-500/12 text-indigo-700 dark:text-indigo-300",
+  wawancara: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+  wawancara_1: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+  wawancara_2: "bg-purple-500/12 text-purple-700 dark:text-purple-300",
+  psikotest: "bg-fuchsia-500/12 text-fuchsia-700 dark:text-fuchsia-300",
+  wawancara_manajemen: "bg-cyan-500/12 text-cyan-700 dark:text-cyan-300",
+  ditawarkan: "bg-teal-500/12 text-teal-700 dark:text-teal-300",
+  diterima: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  ditolak: "bg-rose-500/12 text-rose-700 dark:text-rose-300",
 };
 
 export const PRIORITAS_KANDIDAT = ["tinggi", "normal", "rendah"] as const;
