@@ -22,8 +22,13 @@ import { NAMA_ORGANISASI } from "@/lib/label-karir";
 import { cn } from "@/lib/utils";
 import { applyToJob } from "@/lib/actions/lamaran";
 import {
+  hitungJumlahKata,
+  IDEAL_MAKS_KATA_COVER_LETTER,
+  IDEAL_MIN_KATA_COVER_LETTER,
   MAKS_JUMLAH_DOKUMEN_TAMBAHAN,
+  MAKS_KATA_COVER_LETTER,
   MAKS_UKURAN_BERKAS_LAMARAN,
+  MIN_KATA_COVER_LETTER,
 } from "@/lib/schemas/lamaran";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -167,6 +172,8 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
     });
   };
 
+  const jumlahKataCoverLetter = hitungJumlahKata(coverLetterTeks);
+
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrors({});
@@ -178,12 +185,29 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
     formData.delete("dokumenTambahan");
 
     if (modeCoverLetter === "ketik") {
+      if (jumlahKataCoverLetter < MIN_KATA_COVER_LETTER) {
+        setErrors({
+          coverLetterTeks: `Cover Letter wajib minimal ${MIN_KATA_COVER_LETTER} kata (saat ini ${jumlahKataCoverLetter} kata). Panjang ideal ${IDEAL_MIN_KATA_COVER_LETTER}–${IDEAL_MAKS_KATA_COVER_LETTER} kata dalam 3–4 paragraf, atau pilih Unggah PDF.`,
+        });
+        return;
+      }
+      if (jumlahKataCoverLetter > MAKS_KATA_COVER_LETTER) {
+        setErrors({
+          coverLetterTeks: `Cover Letter maksimal ${MAKS_KATA_COVER_LETTER} kata (saat ini ${jumlahKataCoverLetter} kata). Ringkas menjadi 3–4 paragraf atau pilih Unggah PDF.`,
+        });
+        return;
+      }
       formData.set("coverLetterTeks", coverLetterTeks.trim());
     } else {
-      formData.set("coverLetterTeks", "");
-      if (coverLetterFile) {
-        formData.set("coverLetterFile", coverLetterFile);
+      if (!coverLetterFile) {
+        setErrors({
+          coverLetterFile:
+            "Cover Letter wajib diunggah dalam format PDF (atau pilih Tulis Langsung).",
+        });
+        return;
       }
+      formData.set("coverLetterTeks", "");
+      formData.set("coverLetterFile", coverLetterFile);
     }
 
     for (const file of dokumenTambahan) {
@@ -387,10 +411,13 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
         </label>
       </Kolom>
 
-      {/* Cover Letter (Opsional — Ketik atau Unggah PDF) */}
+      {/* Cover Letter (Wajib — Ketik atau Unggah PDF) */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label>Cover Letter / Surat Lamaran (Opsional)</Label>
+          <Label>
+            Cover Letter / Surat Lamaran{" "}
+            <span className="text-destructive">*</span>
+          </Label>
           <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
             <button
               type="button"
@@ -422,19 +449,49 @@ export function FormLamaran({ lowonganId }: FormLamaranProps) {
         </div>
 
         {modeCoverLetter === "ketik" ? (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <Textarea
               id="coverLetterTeks"
-              rows={4}
-              maxLength={4000}
+              rows={7}
+              maxLength={6000}
+              required
+              aria-invalid={!!errors.coverLetterTeks}
               value={coverLetterTeks}
               onChange={(e) => setCoverLetterTeks(e.target.value)}
-              placeholder="Ceritakan secara singkat motivasi Anda melamar dan pengalaman relevan yang dimiliki..."
-              className="rounded-xl text-sm"
+              placeholder="Tulis 3–4 paragraf (minimal 200 kata, ideal 250–300 kata): pembuka, paragraf inti pencapaian & kecocokan Anda dengan posisi ini, serta penutup..."
+              className="rounded-xl text-sm leading-relaxed"
             />
-            <p className="text-right text-[11px] text-muted-foreground">
-              {coverLetterTeks.length} / 4.000 karakter
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-muted-foreground">
+                Struktur disarankan: pembuka, inti pencapaian/kecocokan, dan
+                penutup (ideal {IDEAL_MIN_KATA_COVER_LETTER}–
+                {IDEAL_MAKS_KATA_COVER_LETTER} kata)
+              </span>
+              <span
+                className={cn(
+                  "font-medium tabular-nums",
+                  jumlahKataCoverLetter === 0
+                    ? "text-muted-foreground"
+                    : jumlahKataCoverLetter < MIN_KATA_COVER_LETTER ||
+                        jumlahKataCoverLetter > MAKS_KATA_COVER_LETTER
+                      ? "text-amber-600 dark:text-amber-400"
+                      : jumlahKataCoverLetter >= IDEAL_MIN_KATA_COVER_LETTER &&
+                          jumlahKataCoverLetter <= 400
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-sky-600 dark:text-sky-400"
+                )}
+              >
+                {jumlahKataCoverLetter} kata
+                {jumlahKataCoverLetter < MIN_KATA_COVER_LETTER
+                  ? ` / min. ${MIN_KATA_COVER_LETTER}`
+                  : jumlahKataCoverLetter > MAKS_KATA_COVER_LETTER
+                    ? ` / maks. ${MAKS_KATA_COVER_LETTER}`
+                    : jumlahKataCoverLetter >= IDEAL_MIN_KATA_COVER_LETTER &&
+                        jumlahKataCoverLetter <= 400
+                      ? " (panjang ideal)"
+                      : " (memenuhi minimal)"}
+              </span>
+            </div>
             {errors.coverLetterTeks && (
               <p className="text-sm text-destructive">{errors.coverLetterTeks}</p>
             )}

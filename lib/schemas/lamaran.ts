@@ -7,6 +7,18 @@ import { z } from "zod";
 export const MAKS_UKURAN_BERKAS_LAMARAN = 4 * 1024 * 1024; // 4 MB
 export const MAKS_JUMLAH_DOKUMEN_TAMBAHAN = 5;
 
+export const MIN_KATA_COVER_LETTER = 200;
+export const IDEAL_MIN_KATA_COVER_LETTER = 250;
+export const IDEAL_MAKS_KATA_COVER_LETTER = 300;
+export const MAKS_KATA_COVER_LETTER = 500;
+
+export function hitungJumlahKata(teks: string | null | undefined): number {
+  if (!teks) return 0;
+  const bersih = teks.trim();
+  if (!bersih) return 0;
+  return bersih.split(/\s+/).filter(Boolean).length;
+}
+
 export const MIME_DOKUMEN_TAMBAHAN_DIIZINKAN = [
   "application/pdf",
   "image/jpeg",
@@ -36,7 +48,7 @@ export const skemaLamaranInput = z.object({
   turnstileToken: z.string().min(1, "Verifikasi gagal"),
   coverLetterTeks: z
     .string()
-    .max(4000, "Cover letter maksimal 4.000 karakter")
+    .max(6000, "Cover letter maksimal 6.000 karakter")
     .optional()
     .default(""),
   cv: z
